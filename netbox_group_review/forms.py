@@ -11,8 +11,8 @@ from utilities.forms.fields import (
 from utilities.forms.rendering import FieldSet
 from utilities.forms.widgets import DatePicker
 
-from .choices import AccountTypeChoices, CampaignStatusChoices, MemberSinceSourceChoices
-from .models import ADAccount, ADGroup, GroupMembership, ReviewCampaign
+from .choices import CampaignStatusChoices
+from .models import ADGroup, ReviewCampaign
 
 YES_NO = forms.Select(choices=(('', '---------'), ('true', _('Yes')), ('false', _('No'))))
 
@@ -79,42 +79,6 @@ class ADGroupFilterForm(NetBoxModelFilterSetForm):
         queryset=Group.objects.all(), required=False, label=_('Reviewer group'),
     )
     tag = TagFilterField(model)
-
-
-#
-# Accounts and memberships (read-only, filters only)
-#
-
-class ADAccountFilterForm(NetBoxModelFilterSetForm):
-    model = ADAccount
-    fieldsets = (
-        FieldSet('q', 'filter_id', 'tag'),
-        FieldSet('group_id', 'account_type', 'enabled', 'never_logged_on', 'last_logon_before', name=_('Account')),
-    )
-    group_id = DynamicModelMultipleChoiceField(
-        queryset=ADGroup.objects.all(), required=False, label=_('Current member of'),
-    )
-    account_type = forms.MultipleChoiceField(choices=AccountTypeChoices, required=False, label=_('Type'))
-    enabled = forms.NullBooleanField(required=False, label=_('Enabled'), widget=YES_NO)
-    never_logged_on = forms.NullBooleanField(required=False, label=_('Never logged on'), widget=YES_NO)
-    last_logon_before = forms.DateField(required=False, label=_('Last logon before'), widget=DatePicker())
-    tag = TagFilterField(model)
-
-
-class GroupMembershipFilterForm(NetBoxModelFilterSetForm):
-    model = GroupMembership
-    fieldsets = (
-        FieldSet('q', 'filter_id'),
-        FieldSet('group_id', 'account_id', 'current', 'member_since_source', name=_('Membership')),
-    )
-    group_id = DynamicModelMultipleChoiceField(queryset=ADGroup.objects.all(), required=False, label=_('Group'))
-    account_id = DynamicModelMultipleChoiceField(
-        queryset=ADAccount.objects.all(), required=False, label=_('Account'),
-    )
-    current = forms.NullBooleanField(required=False, label=_('Current'), widget=YES_NO)
-    member_since_source = forms.MultipleChoiceField(
-        choices=MemberSinceSourceChoices, required=False, label=_('Member since source'),
-    )
 
 
 #

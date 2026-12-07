@@ -2,7 +2,7 @@ import django_tables2 as tables
 from django.utils.translation import gettext_lazy as _
 from netbox.tables import NetBoxTable, columns
 
-from .models import ADAccount, ADGroup, GroupMembership, ReviewCampaign
+from .models import ADGroup, GroupMembership, ReviewCampaign
 
 # Due dates in the past are shown in red.
 NEXT_DUE = """
@@ -11,11 +11,8 @@ NEXT_DUE = """
 {% else %}&mdash;{% endif %}
 """
 
-# The count links to the current memberships of the group.
-MEMBER_COUNT = """
-<a href="{% url 'plugins:netbox_group_review:groupmembership_list' %}?group_id={{ record.pk }}&current=true">
-{{ value }}</a>
-"""
+# The count links to the members panel of the group's page.
+MEMBER_COUNT = """<a href="{{ record.get_absolute_url }}#members">{{ value }}</a>"""
 
 
 class ADGroupTable(NetBoxTable):
@@ -39,31 +36,6 @@ class ADGroupTable(NetBoxTable):
         )
         default_columns = (
             'pk', 'name', 'description', 'review_enabled', 'reviewer', 'members', 'next_review_due', 'in_directory',
-        )
-
-
-class ADAccountTable(NetBoxTable):
-    sam_account_name = tables.Column(linkify=True)
-    account_type = columns.ChoiceFieldColumn()
-    enabled = columns.BooleanColumn()
-    when_created = columns.DateTimeColumn()
-    last_logon = columns.DateTimeColumn()
-    password_last_set = columns.DateTimeColumn()
-    account_expires = columns.DateTimeColumn()
-    last_synced = columns.DateTimeColumn()
-    tags = columns.TagColumn(url_name='plugins:netbox_group_review:adaccount_list')
-    # Accounts come from AD; they are not edited here.
-    actions = columns.ActionsColumn(actions=())
-
-    class Meta(NetBoxTable.Meta):
-        model = ADAccount
-        fields = (
-            'pk', 'id', 'sam_account_name', 'display_name', 'account_type', 'enabled', 'user_principal_name', 'email',
-            'description', 'distinguished_name', 'object_guid', 'when_created', 'last_logon', 'password_last_set',
-            'account_expires', 'last_synced', 'tags',
-        )
-        default_columns = (
-            'pk', 'sam_account_name', 'display_name', 'account_type', 'enabled', 'when_created', 'last_logon',
         )
 
 

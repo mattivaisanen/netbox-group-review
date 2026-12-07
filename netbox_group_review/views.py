@@ -21,7 +21,7 @@ from .choices import CampaignStatusChoices, DecisionChoices
 from .filtersets import ReviewItemFilterSet
 from .jobs import SyncJob
 from .ldap_client import Directory, DirectoryError, config_problems, tls_unverified
-from .models import ADAccount, ADGroup, GroupMembership, ReviewCampaign
+from .models import ADAccount, ADGroup, ReviewCampaign
 from .object_actions import StartReview
 from .sync import add_groups
 
@@ -266,17 +266,9 @@ class SyncNowView(ConditionalLoginRequiredMixin, View):
 
 
 #
-# Accounts and memberships (mirrors of AD, read-only here)
+# Accounts (mirrors of AD, read-only here). There is no list page: accounts
+# are reached from their groups and reviews.
 #
-
-@register_model_view(ADAccount, 'list', path='', detail=False)
-class ADAccountListView(generic.ObjectListView):
-    queryset = ADAccount.objects.all()
-    filterset = filtersets.ADAccountFilterSet
-    filterset_form = forms.ADAccountFilterForm
-    table = tables.ADAccountTable
-    actions = (BulkExport,)
-
 
 @register_model_view(ADAccount)
 class ADAccountView(generic.ObjectView):
@@ -290,21 +282,6 @@ class ADAccountView(generic.ObjectView):
         table.configure(request)
         items = instance.review_items.select_related('campaign', 'campaign__group').order_by('-campaign__created')
         return {'membership_table': table, 'review_items': items}
-
-
-@register_model_view(GroupMembership, 'list', path='', detail=False)
-class GroupMembershipListView(generic.ObjectListView):
-    queryset = GroupMembership.objects.select_related('group', 'account')
-    filterset = filtersets.GroupMembershipFilterSet
-    filterset_form = forms.GroupMembershipFilterForm
-    table = tables.GroupMembershipTable
-    actions = (BulkExport,)
-
-
-@register_model_view(GroupMembership)
-class GroupMembershipView(generic.ObjectView):
-    queryset = GroupMembership.objects.select_related('group', 'account')
-    actions = ()
 
 
 #
