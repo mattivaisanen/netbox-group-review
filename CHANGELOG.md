@@ -5,6 +5,8 @@
 New:
 
 - `server_uri` accepts a list of domain controllers, tried in order.
+- `tls_verify` setting to turn off the certificate check (off shows a
+  warning in the group list).
 
 Fixed:
 

@@ -26,6 +26,10 @@ class GroupReviewConfig(PluginConfig):
         'start_tls': False,
         # CA certificate file used to verify the server. Empty: system store.
         'ca_cert_file': '',
+        # False turns off the check of the server certificate (trust and
+        # host name). The traffic is still encrypted, but anyone who can
+        # impersonate a domain controller can read the bind password.
+        'tls_verify': True,
         'timeout': 10,
         # Where groups are searched for: one DN or a list, usually the
         # domain root. Groups are found by name, so OUs need not be listed.

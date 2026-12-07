@@ -13,6 +13,7 @@ change.
 | `bind_password` | — | Password of that account. |
 | `start_tls` | `False` | Upgrade an `ldap://` connection to TLS. |
 | `ca_cert_file` | — | CA certificate (PEM) to verify the server. Empty: the system's CA bundle (e.g. `/etc/ssl/certs/ca-certificates.crt`). |
+| `tls_verify` | `True` | `False` turns off the server certificate check (trust and host name). For testing only; see below. |
 | `timeout` | `10` | Connect and read timeout, in seconds. |
 
 The plugin only reads from AD: its connection refuses every write call.
@@ -33,7 +34,13 @@ answers:
 ```
 
 (Or add the shared name to the controllers' certificates as a subject
-alternative name.) A plain `ldap://` connection sends the
+alternative name.)
+
+`'tls_verify': False` skips the certificate check altogether. The
+connection is still encrypted, but anyone who can pose as a domain
+controller on the network receives the bind password. Use it only to get
+started, and fix the certificate or `server_uri` instead. While it is off,
+the group list shows a warning. A plain `ldap://` connection sends the
 bind password in clear text.
 
 The password can be read from the environment instead of the file:

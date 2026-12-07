@@ -5,6 +5,7 @@ only binds and searches, nothing here writes to the directory.
 The parse_* functions turn raw LDAP values (bytes) into Python values. They
 do not need a directory, so the tests cover them directly.
 """
+import logging
 import re
 import uuid
 import xml.etree.ElementTree as ET
@@ -16,6 +17,8 @@ from django.core.exceptions import ImproperlyConfigured
 from netbox.plugins.utils import get_plugin_config
 
 APP = 'netbox_group_review'
+
+logger = logging.getLogger('netbox_group_review.ldap')
 
 # userAccountControl flag: the account is disabled.
 UAC_ACCOUNTDISABLE = 0x0002
@@ -295,6 +298,11 @@ def config_problems():
     return problems
 
 
+def tls_unverified():
+    """True when the server certificate is not checked (tls_verify off)."""
+    return _setting('tls_verify') is False
+
+
 def is_configured():
     return not config_problems()
 
@@ -347,8 +355,12 @@ class Directory:
             connection.set_option(ldap.OPT_REFERRALS, 0)
             connection.set_option(ldap.OPT_NETWORK_TIMEOUT, _setting('timeout'))
             connection.set_option(ldap.OPT_TIMEOUT, _setting('timeout'))
-            # Always verify the server certificate.
-            connection.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_DEMAND)
+            # Verify the server certificate, unless tls_verify is turned off.
+            if _setting('tls_verify') is False:
+                logger.warning('tls_verify is off: the AD server certificate is not checked.')
+                connection.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_NEVER)
+            else:
+                connection.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_DEMAND)
             # libldap does not always use the same CA store as OpenSSL, so
             # it is given the CA file explicitly.
             ca_file = _setting('ca_cert_file') or system_ca_file()

@@ -26,5 +26,11 @@
       {% trans "See PLUGINS_CONFIG in configuration.py." %}
     </div>
   {% endif %}
+  {% if tls_unverified and perms.netbox_group_review.add_adgroup %}
+    <div class="alert alert-danger mt-3" role="alert">
+      <i class="mdi mdi-shield-alert" aria-hidden="true"></i>
+      {% trans "tls_verify is off: the AD server's certificate is not checked. Turn it back on once the certificate matches the server name." %}
+    </div>
+  {% endif %}
   {{ block.super }}
 {% endblock %}

@@ -20,7 +20,7 @@ from .campaigns import can_review, complete_campaign, decide, is_self_review, st
 from .choices import CampaignStatusChoices, DecisionChoices
 from .filtersets import ReviewItemFilterSet
 from .jobs import SyncJob
-from .ldap_client import Directory, DirectoryError, config_problems
+from .ldap_client import Directory, DirectoryError, config_problems, tls_unverified
 from .models import ADAccount, ADGroup, GroupMembership, ReviewCampaign
 from .object_actions import StartReview
 from .sync import add_groups
@@ -63,7 +63,7 @@ class ADGroupListView(generic.ObjectListView):
     template_name = 'netbox_group_review/adgroup_list.html'
 
     def get_extra_context(self, request):
-        return {'config_problems': config_problems()}
+        return {'config_problems': config_problems(), 'tls_unverified': tls_unverified()}
 
 
 @register_model_view(ADGroup)
