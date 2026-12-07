@@ -19,7 +19,7 @@ class SyncJob(JobRunner):
     def run(self, *args, **kwargs):
         from .campaigns import start_campaign
         from .models import ADGroup
-        from .sync import sync_all
+        from .sync import sync_all, system_writes
 
         if not is_configured():
             self.logger.warning('AD connection is not configured; nothing to sync.')
@@ -36,7 +36,8 @@ class SyncJob(JobRunner):
             due = group.next_review_due
             if due is not None and due <= today and group.open_review is None:
                 # The members were just synced, so no second read.
-                campaign, _ = start_campaign(group, sync=False)
+                with system_writes():
+                    campaign, _ = start_campaign(group, sync=False)
                 self.logger.info('Started review %s', campaign)
 
 

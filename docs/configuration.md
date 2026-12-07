@@ -111,12 +111,22 @@ source each date comes from.
 
 ## Approval workflows
 
-Syncs and groups added from AD are written as the system, not as the
-user who started them. Plugins that hold user changes for approval leave
-them alone, and they are not entered in the change log under that user.
-Changing a group's review settings and starting a review are normal user
-changes. To keep them out of an approval workflow as well, exempt this
-plugin's models in that plugin's configuration.
+Syncs, groups added from AD and reviews started by the background job are
+written as the system, not as the user who started them. They are not
+entered in the change log under that user, and with netbox-change-approval
+installed they apply without approval.
+
+Changing a group's review settings, starting a review by hand and
+completing a review are normal user changes. To let a group's assigned
+reviewer make them without approval, add a NetBox permission with the action `bypass_approval` on
+*AD group* and *Review campaign*, assigned to the users or groups who
+review, with this constraint:
+
+```json
+{"reviewer": "$user"}
+```
+
+Recording decisions on members is never held for approval.
 
 ## Permissions
 

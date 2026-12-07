@@ -10,6 +10,8 @@ New:
 
 Fixed:
 
+- Syncs and reviews started by the background job were held for approval
+  by netbox-change-approval. They now apply directly.
 - The **Add from AD** and **Sync Now** buttons show even when the AD
   connection is not set up; the group list says which setting is missing.
   The old setting name `group_base_dn` is still read.
