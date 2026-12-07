@@ -164,7 +164,7 @@ class ReviewTest(TestCase):
         url = reverse('plugins:netbox_group_review:adgroup_add_from_ad')
         guid = FakeDirectory.groups_list[0].object_guid
         with mock.patch('netbox_group_review.views.Directory', FakeDirectory), \
-                mock.patch('netbox_group_review.views.is_configured', return_value=True):
+                mock.patch('netbox_group_review.views.config_problems', return_value=[]):
             response = self.client.get(url, {'q': 'firewall'})
             self.assertContains(response, str(guid))
             response = self.client.post(url + '?q=firewall', {'guid': str(guid), 'review_interval_days': 180})
@@ -173,9 +173,23 @@ class ReviewTest(TestCase):
         self.assertEqual(group.review_interval_days, 180)
         self.assertEqual(group.memberships.count(), 3)
 
+    @override_settings(PLUGINS_CONFIG={'netbox_group_review': {'server_uri': ''}})
+    def test_missing_settings_are_named(self):
+        """Without a connection the buttons still show, and the list says what is missing."""
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('plugins:netbox_group_review:adgroup_list'))
+        self.assertContains(response, 'Add from AD')
+        self.assertContains(response, 'server_uri is not set.')
+
+    @override_settings(PLUGINS_CONFIG={'netbox_group_review': {'tls_verify': False}})
+    def test_unverified_tls_is_warned_about(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('plugins:netbox_group_review:adgroup_list'))
+        self.assertContains(response, 'tls_verify is off')
+
     def test_sync_needs_sync_permission(self):
         self.client.force_login(self.reviewer)
-        with mock.patch('netbox_group_review.views.is_configured', return_value=True):
+        with mock.patch('netbox_group_review.views.config_problems', return_value=[]):
             response = self.client.post(reverse('plugins:netbox_group_review:sync_now'))
         self.assertEqual(response.status_code, 403)
 

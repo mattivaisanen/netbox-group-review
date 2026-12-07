@@ -18,13 +18,18 @@ class GroupReviewConfig(PluginConfig):
     # Set in configuration.py (PLUGINS_CONFIG['netbox_group_review']).
     # See docs/configuration.md.
     default_settings = {
-        # Connection. server_uri accepts ldap:// or ldaps://.
+        # Connection. server_uri accepts ldap:// or ldaps://, one URI or a
+        # list (tried in order, for failover between domain controllers).
         'server_uri': '',
         'bind_dn': '',
         'bind_password': '',
         'start_tls': False,
         # CA certificate file used to verify the server. Empty: system store.
         'ca_cert_file': '',
+        # False turns off the check of the server certificate (trust and
+        # host name). The traffic is still encrypted, but anyone who can
+        # impersonate a domain controller can read the bind password.
+        'tls_verify': True,
         'timeout': 10,
         # Where groups are searched for: one DN or a list, usually the
         # domain root. Groups are found by name, so OUs need not be listed.

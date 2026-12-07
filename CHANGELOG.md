@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- `server_uri` accepts a list of domain controllers, tried in order.
+- `tls_verify` setting to turn off the certificate check (off shows a
+  warning in the group list).
+
+Fixed:
+
+- The **Add from AD** and **Sync Now** buttons show even when the AD
+  connection is not set up; the group list says which setting is missing.
+  The old setting name `group_base_dn` is still read.
+- TLS: without `ca_cert_file`, the system CA bundle is used, the same one
+  OpenSSL trusts. Before, python-ldap could fail with "Can't contact LDAP
+  server" although the certificate was valid.
+- Connection errors explain the likely cause instead of "unknown error
+  code".
+
 ## 0.1.0 (unreleased)
 
 New:

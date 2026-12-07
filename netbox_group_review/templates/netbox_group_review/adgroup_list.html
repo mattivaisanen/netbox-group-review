@@ -2,12 +2,12 @@
 {% load i18n %}
 
 {% block extra_controls %}
-  {% if perms.netbox_group_review.add_adgroup and ldap_configured %}
+  {% if perms.netbox_group_review.add_adgroup %}
     <a href="{% url 'plugins:netbox_group_review:adgroup_add_from_ad' %}" class="btn btn-primary">
       <i class="mdi mdi-plus-thick" aria-hidden="true"></i> {% trans "Add from AD" %}
     </a>
   {% endif %}
-  {% if perms.netbox_group_review.sync_adgroup and ldap_configured %}
+  {% if perms.netbox_group_review.sync_adgroup %}
     <form action="{% url 'plugins:netbox_group_review:sync_now' %}" method="post" class="d-inline">
       {% csrf_token %}
       <button type="submit" class="btn btn-primary">
@@ -15,4 +15,22 @@
       </button>
     </form>
   {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% if config_problems and perms.netbox_group_review.add_adgroup %}
+    <div class="alert alert-warning mt-3" role="alert">
+      <i class="mdi mdi-alert" aria-hidden="true"></i>
+      {% trans "The AD connection is not set up, so groups cannot be added or synced." %}
+      {% for problem in config_problems %}<code>{{ problem }}</code>{% if not forloop.last %} {% endif %}{% endfor %}
+      {% trans "See PLUGINS_CONFIG in configuration.py." %}
+    </div>
+  {% endif %}
+  {% if tls_unverified and perms.netbox_group_review.add_adgroup %}
+    <div class="alert alert-danger mt-3" role="alert">
+      <i class="mdi mdi-shield-alert" aria-hidden="true"></i>
+      {% trans "tls_verify is off: the AD server's certificate is not checked. Turn it back on once the certificate matches the server name." %}
+    </div>
+  {% endif %}
+  {{ block.super }}
 {% endblock %}

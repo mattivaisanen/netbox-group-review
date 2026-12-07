@@ -8,18 +8,39 @@ change.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `server_uri` | — | `ldaps://host` (port 636) or `ldap://host` (port 389). Required. |
+| `server_uri` | — | `ldaps://host` (port 636) or `ldap://host` (port 389), or a list of them. Required. |
 | `bind_dn` | — | DN or `DOMAIN\user` of the account used to read AD. Empty: anonymous bind. |
 | `bind_password` | — | Password of that account. |
 | `start_tls` | `False` | Upgrade an `ldap://` connection to TLS. |
-| `ca_cert_file` | — | CA certificate (PEM) to verify the server. Empty: the system's CA store. |
+| `ca_cert_file` | — | CA certificate (PEM) to verify the server. Empty: the system's CA bundle (e.g. `/etc/ssl/certs/ca-certificates.crt`). |
+| `tls_verify` | `True` | `False` turns off the server certificate check (trust and host name). For testing only; see below. |
 | `timeout` | `10` | Connect and read timeout, in seconds. |
 
 The plugin only reads from AD: its connection refuses every write call.
 Give it an account without write rights all the same, so AD enforces it
 too.
 
-Use `ldaps://` or `start_tls`. A plain `ldap://` connection sends the
+Use `ldaps://` or `start_tls`. The server certificate must be trusted
+and its name must match the host in `server_uri`: use the domain
+controller's full name, not its IP address.
+
+A shared DNS name that points at several domain controllers usually
+fails this check, because each controller's certificate carries its own
+name. List the controllers instead; they are tried in order until one
+answers:
+
+```python
+'server_uri': ['ldaps://dc01.example.org', 'ldaps://dc02.example.org'],
+```
+
+(Or add the shared name to the controllers' certificates as a subject
+alternative name.)
+
+`'tls_verify': False` skips the certificate check altogether. The
+connection is still encrypted, but anyone who can pose as a domain
+controller on the network receives the bind password. Use it only to get
+started, and fix the certificate or `server_uri` instead. While it is off,
+the group list shows a warning. A plain `ldap://` connection sends the
 bind password in clear text.
 
 The password can be read from the environment instead of the file:

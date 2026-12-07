@@ -20,7 +20,7 @@ from .campaigns import can_review, complete_campaign, decide, is_self_review, st
 from .choices import CampaignStatusChoices, DecisionChoices
 from .filtersets import ReviewItemFilterSet
 from .jobs import SyncJob
-from .ldap_client import Directory, DirectoryError, is_configured
+from .ldap_client import Directory, DirectoryError, config_problems, tls_unverified
 from .models import ADAccount, ADGroup, GroupMembership, ReviewCampaign
 from .object_actions import StartReview
 from .sync import add_groups
@@ -63,7 +63,7 @@ class ADGroupListView(generic.ObjectListView):
     template_name = 'netbox_group_review/adgroup_list.html'
 
     def get_extra_context(self, request):
-        return {'ldap_configured': is_configured()}
+        return {'config_problems': config_problems(), 'tls_unverified': tls_unverified()}
 
 
 @register_model_view(ADGroup)
@@ -195,8 +195,10 @@ class AddFromADView(ConditionalLoginRequiredMixin, View):
 
     def get(self, request):
         _require(request, 'netbox_group_review.add_adgroup')
-        if not is_configured():
-            messages.error(request, _('The AD connection is not configured.'))
+        if problems := config_problems():
+            messages.error(request, _('The AD connection is not set up: {problems}').format(
+                problems=' '.join(problems),
+            ))
             return redirect('plugins:netbox_group_review:adgroup_list')
         search_form = forms.FindGroupsForm(request.GET or None)
         results, more = [], False
@@ -253,8 +255,10 @@ class SyncNowView(ConditionalLoginRequiredMixin, View):
 
     def post(self, request):
         _require(request, 'netbox_group_review.sync_adgroup')
-        if not is_configured():
-            messages.error(request, _('The AD connection is not configured.'))
+        if problems := config_problems():
+            messages.error(request, _('The AD connection is not set up: {problems}').format(
+                problems=' '.join(problems),
+            ))
             return redirect('plugins:netbox_group_review:adgroup_list')
         job = SyncJob.enqueue(user=request.user)
         messages.info(request, _('Sync of the added groups started. The job page shows its progress.'))
