@@ -1,12 +1,11 @@
 """
-Reading Active Directory over LDAP. Read-only: nothing here writes to the
-directory.
+Reading Active Directory over LDAP with python-ldap. Read-only: the code
+only binds and searches, nothing here writes to the directory.
 
 The parse_* functions turn raw LDAP values (bytes) into Python values. They
 do not need a directory, so the tests cover them directly.
 """
 import re
-import ssl
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -221,91 +220,138 @@ def _setting(name):
     return get_plugin_config(APP, name)
 
 
+def _base_dns(name):
+    """A base DN setting as a list: one DN or a list of DNs."""
+    value = _setting(name) or []
+    return [value] if isinstance(value, str) else [dn for dn in value if dn]
+
+
+def _ldap_message(error):
+    """python-ldap errors carry a dict with 'desc' and sometimes 'info'."""
+    details = error.args[0] if error.args and isinstance(error.args[0], dict) else {}
+    return ': '.join(filter(None, (details.get('desc'), details.get('info')))) or str(error)
+
+
 def is_configured():
-    return bool(_setting('server_uri') and _setting('group_base_dn'))
+    return bool(_setting('server_uri') and _base_dns('base_dn'))
+
+
+class ReadOnlyConnection:
+    """
+    Wraps a python-ldap connection and lets through only the calls this
+    plugin needs to read. Any write call (add, modify, delete, rename,
+    password change) raises AttributeError before it reaches AD.
+    """
+    ALLOWED = ('search_ext', 'result3', 'search_s', 'unbind_s')
+
+    def __init__(self, connection):
+        self._connection = connection
+
+    def __getattr__(self, name):
+        if name not in self.ALLOWED:
+            raise AttributeError(f'{name} is not allowed: the AD connection is read-only.')
+        return getattr(self._connection, name)
 
 
 class Directory:
     """
-    A read-only connection to Active Directory. Use as a context manager:
+    A connection to Active Directory, used only to bind and search. Use as a
+    context manager:
 
         with Directory() as directory:
-            groups = directory.groups()
+            groups, more = directory.find_groups('admins')
     """
+
+    # Entries per page in paged searches. AD's default limit is 1000.
+    PAGE_SIZE = 500
 
     def __init__(self):
         if not is_configured():
             raise ImproperlyConfigured(
-                'Set server_uri and group_base_dn in PLUGINS_CONFIG["netbox_group_review"].'
+                'Set server_uri and base_dn in PLUGINS_CONFIG["netbox_group_review"].'
             )
         self.connection = None
 
     def __enter__(self):
-        # Imported here so that NetBox starts even if ldap3 is missing.
-        import ldap3
-        from ldap3.core.exceptions import LDAPException
+        # Imported here so that NetBox starts even if python-ldap is missing.
+        import ldap
 
-        tls = ldap3.Tls(
-            validate=ssl.CERT_REQUIRED,
-            ca_certs_file=_setting('ca_cert_file') or None,
-        )
-        server = ldap3.Server(
-            _setting('server_uri'), tls=tls, get_info=ldap3.NONE, connect_timeout=_setting('timeout'),
-        )
         try:
-            # auto_range is off: ranged attributes are read explicitly in _read_ranged().
-            self.connection = ldap3.Connection(
-                server, user=_setting('bind_dn') or None, password=_setting('bind_password') or None,
-                receive_timeout=_setting('timeout'), auto_range=False, read_only=True, raise_exceptions=True,
-            )
-            self.connection.open()
+            connection = ldap.initialize(_setting('server_uri'))
+            connection.set_option(ldap.OPT_PROTOCOL_VERSION, 3)
+            # AD returns referrals to other partitions; following them needs
+            # credentials for those servers, so they are skipped.
+            connection.set_option(ldap.OPT_REFERRALS, 0)
+            connection.set_option(ldap.OPT_NETWORK_TIMEOUT, _setting('timeout'))
+            connection.set_option(ldap.OPT_TIMEOUT, _setting('timeout'))
+            # Always verify the server certificate.
+            connection.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_DEMAND)
+            if _setting('ca_cert_file'):
+                connection.set_option(ldap.OPT_X_TLS_CACERTFILE, _setting('ca_cert_file'))
+            # Applies the TLS options above; must come after them.
+            connection.set_option(ldap.OPT_X_TLS_NEWCTX, 0)
             if _setting('start_tls'):
-                self.connection.start_tls()
-            self.connection.bind()
-        except LDAPException as error:
-            raise DirectoryError(f'Cannot connect to {_setting("server_uri")}: {error}') from error
+                connection.start_tls_s()
+            connection.simple_bind_s(_setting('bind_dn') or '', _setting('bind_password') or '')
+        except ldap.LDAPError as error:
+            raise DirectoryError(f'Cannot connect to {_setting("server_uri")}: {_ldap_message(error)}') from error
+        self.connection = ReadOnlyConnection(connection)
         return self
 
     def __exit__(self, *exc):
         if self.connection is not None:
-            self.connection.unbind()
+            self.connection.unbind_s()
 
     def _search(self, base, search_filter, attributes, scope=None):
-        """Paged search. Yields (dn, raw_attributes) for every entry."""
-        import ldap3
-        from ldap3.core.exceptions import LDAPException
+        """Paged search. Yields (dn, raw attributes) for every entry."""
+        import ldap
+        from ldap.controls import SimplePagedResultsControl
 
+        page = SimplePagedResultsControl(True, size=self.PAGE_SIZE, cookie='')
         try:
-            entries = self.connection.extend.standard.paged_search(
-                search_base=base, search_filter=search_filter, search_scope=scope or ldap3.SUBTREE,
-                attributes=attributes, paged_size=500, generator=True,
-            )
-            for entry in entries:
-                if entry.get('type') == 'searchResEntry':
-                    yield entry['dn'], entry['raw_attributes']
-        except LDAPException as error:
-            raise DirectoryError(f'Search under {base} failed: {error}') from error
+            while True:
+                message_id = self.connection.search_ext(
+                    base, ldap.SCOPE_SUBTREE if scope is None else scope, search_filter, attributes,
+                    serverctrls=[page],
+                )
+                _, entries, _, controls = self.connection.result3(message_id)
+                for dn, raw in entries:
+                    # Referrals come back without a DN.
+                    if dn is not None:
+                        yield dn, raw
+                cookie = next(
+                    (c.cookie for c in controls if c.controlType == SimplePagedResultsControl.controlType), None,
+                )
+                if not cookie:
+                    return
+                page.cookie = cookie
+        except ldap.LDAPError as error:
+            raise DirectoryError(f'Search under {base} failed: {_ldap_message(error)}') from error
 
     def _read_ranged(self, dn, attribute):
         """
         All values of a multi-valued attribute. AD returns large ones
         (member, msDS-ReplValueMetaData) in ranges of 1500 values.
         """
-        import ldap3
-        from ldap3.core.exceptions import LDAPException
+        import ldap
 
         values, low = [], 0
         while True:
             try:
-                self.connection.search(dn, '(objectClass=*)', ldap3.BASE, attributes=[f'{attribute};range={low}-*'])
-            except LDAPException as error:
-                raise DirectoryError(f'Reading {attribute} of {dn} failed: {error}') from error
-            if not self.connection.response:
+                result = self.connection.search_s(
+                    dn, ldap.SCOPE_BASE, '(objectClass=*)', [f'{attribute};range={low}-*'],
+                )
+            except ldap.LDAPError as error:
+                raise DirectoryError(f'Reading {attribute} of {dn} failed: {_ldap_message(error)}') from error
+            if not result:
                 return values
-            raw = self.connection.response[0].get('raw_attributes', {})
+            raw = result[0][1]
             # The returned key is "attribute;range=low-high", or just
             # "attribute" when all values fit in one answer.
             key = next((k for k in raw if k.lower().split(';')[0] == attribute.lower()), None)
+            if key is None and low == 0:
+                # Servers other than AD may not know ranges: read it whole.
+                return self._read_whole(dn, attribute)
             if key is None:
                 return values
             values.extend(raw[key])
@@ -314,17 +360,60 @@ class Directory:
                 return values
             low = int(high) + 1
 
-    def groups(self):
-        """Every group under group_base_dn matching group_filter."""
-        for dn, raw in self._search(_setting('group_base_dn'), _setting('group_filter'), GROUP_ATTRIBUTES):
-            group = parse_group(dn, raw)
-            if group is not None:
-                yield group
+    def _read_whole(self, dn, attribute):
+        import ldap
+
+        try:
+            result = self.connection.search_s(dn, ldap.SCOPE_BASE, '(objectClass=*)', [attribute])
+        except ldap.LDAPError as error:
+            raise DirectoryError(f'Reading {attribute} of {dn} failed: {_ldap_message(error)}') from error
+        raw = result[0][1] if result else {}
+        return next((list(v) for k, v in raw.items() if k.lower() == attribute.lower()), [])
+
+    def find_groups(self, text, limit=None):
+        """
+        Groups whose name or description contains the text, at most `limit`
+        (default: the search_limit setting). Returns (groups, more): `more`
+        is True when there were more matches than shown.
+        """
+        from ldap.filter import escape_filter_chars
+
+        limit = limit or _setting('search_limit')
+        text = escape_filter_chars(text.strip())
+        search_filter = (
+            f'(&{_setting("group_filter")}'
+            f'(|(cn=*{text}*)(sAMAccountName=*{text}*)(description=*{text}*)))'
+        )
+        found = {}
+        for base in _base_dns('base_dn'):
+            for dn, raw in self._search(base, search_filter, GROUP_ATTRIBUTES):
+                group = parse_group(dn, raw)
+                # Base DNs may overlap; each group once.
+                if group is not None:
+                    found.setdefault(group.object_guid, group)
+                if len(found) > limit:
+                    break
+            if len(found) > limit:
+                break
+        groups = sorted(found.values(), key=lambda group: group.name.lower())
+        return groups[:limit], len(groups) > limit
+
+    def group_by_guid(self, guid):
+        """One group by its objectGUID, wherever it is now; None if it is gone."""
+        # A binary value in a filter is written byte by byte as \xx.
+        value = ''.join(f'\\{byte:02x}' for byte in guid.bytes_le)
+        search_filter = f'(&{_setting("group_filter")}(objectGUID={value}))'
+        for base in _base_dns('base_dn'):
+            for dn, raw in self._search(base, search_filter, GROUP_ATTRIBUTES):
+                group = parse_group(dn, raw)
+                if group is not None:
+                    return group
+        return None
 
     def group_members(self, group_dn):
         """Direct members of one group, with the date each was added when AD records it."""
-        import ldap3
-        from ldap3.utils.conv import escape_filter_chars
+        import ldap
+        from ldap.filter import escape_filter_chars
 
         result = GroupMembers()
         member_dns = [parse_text(v) for v in self._read_ranged(group_dn, 'member')]
@@ -336,21 +425,21 @@ class Directory:
             # Not readable with this account or not AD: fall back to first-seen dates.
             pass
 
-        # Most members in one search; the rest (e.g. outside user_base_dn)
-        # one by one.
-        base = _setting('user_base_dn') or _setting('group_base_dn')
+        # Most members in one search per base DN; the rest (e.g. outside the
+        # user base DNs) one by one.
         found = {}
         search_filter = f'(memberOf={escape_filter_chars(group_dn)})'
-        for dn, raw in self._search(base, search_filter, ACCOUNT_ATTRIBUTES):
-            account = parse_account(dn, raw)
-            found[account.distinguished_name.lower()] = account
+        for base in _base_dns('user_base_dn') or _base_dns('base_dn'):
+            for dn, raw in self._search(base, search_filter, ACCOUNT_ATTRIBUTES):
+                account = parse_account(dn, raw)
+                found[account.distinguished_name.lower()] = account
         for dn in member_dns:
             if dn.lower() in found:
                 continue
             # Kept by its DN alone if it cannot be read (e.g. another domain).
             account = AccountEntry(distinguished_name=dn)
             try:
-                for entry_dn, raw in self._search(dn, '(objectClass=*)', ACCOUNT_ATTRIBUTES, scope=ldap3.BASE):
+                for entry_dn, raw in self._search(dn, '(objectClass=*)', ACCOUNT_ATTRIBUTES, scope=ldap.SCOPE_BASE):
                     account = parse_account(entry_dn, raw)
             except DirectoryError:
                 pass

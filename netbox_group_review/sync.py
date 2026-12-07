@@ -2,20 +2,26 @@
 Copies groups, members and membership dates from Active Directory into
 NetBox. Read-only towards the directory.
 
-- Every group matching the configured filter is synced (name, DN,
-  description), so it can be picked for review.
-- Members are read only for groups under review.
+- Groups are added one by one, found by name in AD ("Add from AD"). AD
+  can hold thousands of groups; only the added ones are kept and synced.
+- Each sync re-reads the added groups by objectGUID (renames, moves) and
+  the members of those under review.
 - A membership that disappears from AD is kept with removed_at set. This
   is how a removal decided in a review is confirmed.
 
-Rows are saved only when their data changed, so a sync does not flood
-NetBox's change log.
+Rows are saved only when their data changed. Sync writes are system
+writes: they run outside the user's request (see system_writes()), so they
+are not entered in NetBox's change log under the user who started the sync,
+and plugins that act on user changes (such as approval workflows) leave
+them alone.
 """
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.utils import timezone
+from netbox.context import current_request
 
 from .choices import MemberSinceSourceChoices
 from .ldap_client import Directory
@@ -48,6 +54,16 @@ class SyncResult:
         return text
 
 
+@contextmanager
+def system_writes():
+    """Run the enclosed writes as the system, not as the current web request's user."""
+    token = current_request.set(None)
+    try:
+        yield
+    finally:
+        current_request.reset(token)
+
+
 def _apply(obj, values):
     """Set the values on obj. True if any of them changed."""
     changed = False
@@ -58,34 +74,63 @@ def _apply(obj, values):
     return changed
 
 
-def sync_groups(directory, result):
-    """Create or update every group found in AD; flag the ones no longer there."""
+def _group_values(entry):
+    return {
+        'name': entry.name[:256],
+        'distinguished_name': entry.distinguished_name[:1024],
+        'description': entry.description[:1024],
+        'when_created': entry.when_created,
+        'in_directory': True,
+    }
+
+
+def refresh_groups(directory, groups, result):
+    """
+    Re-read the given groups by objectGUID: picks up renames and moves
+    between OUs, and flags groups deleted from AD.
+    """
     now = timezone.now()
-    seen = set()
-    for entry in directory.groups():
-        values = {
-            'name': entry.name[:256],
-            'distinguished_name': entry.distinguished_name[:1024],
-            'description': entry.description[:1024],
-            'when_created': entry.when_created,
-            'in_directory': True,
-        }
-        group = ADGroup.objects.filter(object_guid=entry.object_guid).first()
-        if group is None:
-            group = ADGroup(object_guid=entry.object_guid, **values)
-            group.full_clean()
-            group.save()
-            result.groups_added += 1
-        elif _apply(group, values):
+    for group in groups:
+        entry = directory.group_by_guid(group.object_guid)
+        if entry is None:
+            if group.in_directory:
+                group.in_directory = False
+                group.save()
+                result.groups_missing += 1
+            continue
+        if _apply(group, _group_values(entry)):
             group.save()
             result.groups_updated += 1
-        seen.add(group.pk)
-    ADGroup.objects.filter(pk__in=seen).update(last_synced=now)
-    missing = ADGroup.objects.filter(in_directory=True).exclude(pk__in=seen)
-    for group in missing:
-        group.in_directory = False
-        group.save()
-        result.groups_missing += 1
+        ADGroup.objects.filter(pk=group.pk).update(last_synced=now)
+
+
+def add_groups(entries, **settings):
+    """
+    Add groups found on the "Add from AD" page and read their members.
+    `settings` are review settings for new groups (e.g. reviewer).
+    Returns (groups, SyncResult).
+    """
+    result = SyncResult()
+    now = timezone.now()
+    groups = []
+    with Directory() as directory, system_writes():
+        for entry in entries:
+            group = ADGroup.objects.filter(object_guid=entry.object_guid).first()
+            if group is None:
+                group = ADGroup(object_guid=entry.object_guid, review_enabled=True, **settings)
+                result.groups_added += 1
+            _apply(group, _group_values(entry))
+            group.last_synced = now
+            group.save()
+            groups.append(group)
+        for group in groups:
+            if group.review_enabled:
+                try:
+                    sync_group_members(group, directory, result)
+                except Exception as error:
+                    logger.exception('Syncing members of %s failed', group)
+                    result.errors.append(f'{group}: {error}')
+    return groups, result
 
 
 def _save_account(entry):
@@ -153,19 +198,22 @@ def sync_group_members(group, directory, result):
     return members
 
 
-def sync_all(groups=None, include_group_list=True):
+def sync_all(groups=None, refresh=True):
     """
-    Sync the group list and the members of every group under review (or of
-    the given groups only). Returns a SyncResult. Errors in one group are
-    logged and the others still sync.
+    Refresh the groups added to NetBox (or only the given ones) and read the
+    members of those under review. Returns a SyncResult. Errors in one
+    group are logged and the others still sync.
     """
     result = SyncResult()
-    with Directory() as directory:
-        if include_group_list:
-            sync_groups(directory, result)
-        if groups is None:
-            groups = ADGroup.objects.filter(review_enabled=True, in_directory=True)
+    if groups is None:
+        groups = ADGroup.objects.all()
+    with Directory() as directory, system_writes():
+        if refresh:
+            refresh_groups(directory, groups, result)
         for group in groups:
+            group.refresh_from_db()
+            if not (group.review_enabled and group.in_directory):
+                continue
             try:
                 sync_group_members(group, directory, result)
             except Exception as error:

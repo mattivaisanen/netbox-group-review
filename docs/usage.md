@@ -1,21 +1,28 @@
 # Running access reviews
 
-## 1. Sync groups from AD
+## 1. Add groups from AD
 
-**AD Review → Groups → Sync from AD** reads every group matching the
-group filter. The background job repeats this every `sync_interval`
-minutes.
+**AD Review → Groups → Add from AD**: type part of a group's name (or
+description) and search. The whole directory is searched, whatever OU the
+group is in. Tick the groups to review, set the review settings for them,
+and choose **Add Selected**:
 
-## 2. Choose the groups to review
-
-In the group list, tick the groups and choose **Edit Selected**. Set:
-
-- **Under review**: yes
 - **Review interval**: days between reviews (365 for yearly)
 - **Reviewer**: the person responsible for the group, usually its owner
 - **Reviewer group**: optional, a NetBox group whose members may also review
 
-Run **Sync from AD** again, or wait for the next sync, to read the members.
+The groups' members are read at once. Change the settings later on the
+group's page, or for many groups with **Edit Selected** in the list.
+Setting **Under review** to no keeps the group and its history but stops
+reading its members and starting reviews.
+
+## 2. Keep them in sync
+
+The background job re-reads the added groups every `sync_interval`
+minutes: renames, moves between OUs and members joining or leaving. A
+group deleted from AD is marked **In AD: no**. **Sync Now** in the group
+list runs the job at once. Deleting a group in NetBox only stops tracking
+it; AD is not changed.
 
 ## 3. Start a review
 
@@ -66,10 +73,11 @@ On a review's page:
 
 - **Printable / PDF**: a page for printing or saving as PDF, with a
   summary, all members and decisions, and signature lines.
-- **Excel**: a Summary sheet and a Members sheet.
+- **Excel**: a Summary sheet and a Members sheet. Shown only when
+  openpyxl is installed.
 - **CSV**: the members and decisions.
 
-On a group's page, the **Current Members** panel has CSV and Excel
+On a group's page, the **Current Members** panel has CSV (and Excel)
 downloads of the group's members as they are now.
 
 All members of all reviewed groups can also be filtered and exported from

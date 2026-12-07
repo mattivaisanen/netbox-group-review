@@ -15,6 +15,10 @@ change.
 | `ca_cert_file` | — | CA certificate (PEM) to verify the server. Empty: the system's CA store. |
 | `timeout` | `10` | Connect and read timeout, in seconds. |
 
+The plugin only reads from AD: its connection refuses every write call.
+Give it an account without write rights all the same, so AD enforces it
+too.
+
 Use `ldaps://` or `start_tls`. A plain `ldap://` connection sends the
 bind password in clear text.
 
@@ -34,18 +38,30 @@ PLUGINS_CONFIG = {
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `group_base_dn` | — | Where groups are searched for. Required. |
-| `group_filter` | `(objectClass=group)` | LDAP filter for the groups to list, e.g. `(&(objectClass=group)(cn=APP-*))`. |
-| `user_base_dn` | `group_base_dn` | Where member accounts are searched for. Usually the domain root. |
+| `base_dn` | — | Where groups are searched for: one DN or a list, usually the domain root. Required. |
+| `group_filter` | `(objectClass=group)` | Only objects matching this filter can be added, e.g. `(&(objectClass=group)(!(cn=Domain*)))`. |
+| `user_base_dn` | `base_dn` | Where member accounts are searched for: one DN or a list. |
+| `search_limit` | `50` | Most groups shown for one search on the **Add from AD** page. |
 
-Every group matching the filter is listed in NetBox. Members are read
-only for groups marked **Under review**.
+Groups are not listed in bulk. They are found by name on the **Add from
+AD** page and added one by one, wherever they are in the directory, so
+OUs do not need to be listed here. Only added groups are stored and
+synced.
+
+Several base DNs (all on the same server):
+
+```python
+'base_dn': ['OU=Corp,DC=example,DC=org', 'OU=Partners,DC=example,DC=org'],
+```
+
+Members found outside the user base DNs are still read one by one, so a
+narrow `user_base_dn` only makes the sync slower, never incomplete.
 
 ## Schedule and review rules
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `sync_interval` | `1440` | Minutes between background syncs. `0` turns the background sync off. |
+| `sync_interval` | `1440` | Minutes between background syncs of the added groups. `0` turns the background sync off. |
 | `auto_start_reviews` | `True` | Start a review automatically when a group's next review is due. |
 | `review_days` | `30` | Days a reviewer has to finish a review (its due date). |
 | `block_self_review` | `True` | A reviewer cannot decide on an account whose name matches their NetBox username. |
@@ -72,6 +88,15 @@ have no such record; for those, and if the attribute cannot be read, the
 date of the first sync that saw the member is used. The review shows which
 source each date comes from.
 
+## Approval workflows
+
+Syncs and groups added from AD are written as the system, not as the
+user who started them. Plugins that hold user changes for approval leave
+them alone, and they are not entered in the change log under that user.
+Changing a group's review settings and starting a review are normal user
+changes. To keep them out of an approval workflow as well, exempt this
+plugin's models in that plugin's configuration.
+
 ## Permissions
 
 NetBox permissions on the plugin's models decide who can do what:
@@ -79,7 +104,9 @@ NetBox permissions on the plugin's models decide who can do what:
 | Task | Permission |
 |---|---|
 | See groups, accounts and reviews | `view` on the matching model |
-| Mark groups for review, set reviewers, run a sync | `change` on *AD group* |
+| Add groups from AD | `add` on *AD group* |
+| Change review settings of groups | `change` on *AD group* |
+| Run a sync by hand (**Sync Now**) | the custom action `sync` on *AD group* |
 | Start a review | `add` on *review* |
 | Record decisions, complete a review | `change` on *review item*, and be the group's reviewer or in its reviewer group |
 | Edit or cancel an open review | `change` on *review* |

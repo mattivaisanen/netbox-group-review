@@ -4,9 +4,10 @@
 
 New:
 
-- Sync of AD groups over LDAP (read-only), and of the members of groups
-  under review: account type, enabled, created, last logon, password last
-  set, account expiry.
+- Groups added by searching AD by name, from any OU. Only added groups
+  are stored and synced; renames and moves are followed by objectGUID.
+- Members of groups under review read from AD (read-only): account type,
+  enabled, created, last logon, password last set, account expiry.
 - "Member since" from AD's replication metadata, or the first sync that
   saw the member when AD has no record.
 - Groups selected for review with an interval, a reviewer and a reviewer
@@ -17,4 +18,8 @@ New:
 - Removals confirmed by the next sync and shown in the review.
 - Reports per review (Excel, CSV, printable page) and per group (current
   members as Excel or CSV).
+- Several base DNs for groups and for accounts.
+- Syncs are system writes. Running one by hand needs the `sync` action.
 - REST API, global search, and `prepare_group_review_uninstall`.
+- One required dependency, python-ldap. Excel downloads need the optional
+  `excel` extra (openpyxl).

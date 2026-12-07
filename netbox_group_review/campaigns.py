@@ -62,7 +62,7 @@ def start_campaign(group, user=None, due_date=None, name=None, sync=True):
     warning = None
     if sync and is_configured():
         try:
-            result = sync_all(groups=[group], include_group_list=False)
+            result = sync_all(groups=[group])
             if result.errors:
                 warning = '; '.join(result.errors)
         except Exception as error:

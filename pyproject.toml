@@ -13,14 +13,19 @@ authors = [{ name = "Matti" }]
 requires-python = ">=3.12"
 # NetBox brings Django. The supported NetBox versions are checked at
 # startup (min_version in netbox_group_review/__init__.py).
+# python-ldap is the library NetBox's own LDAP login uses.
 dependencies = [
-    "ldap3>=2.9",
-    "openpyxl>=3.1",
+    "python-ldap>=3.4",
 ]
+
 classifiers = [
     "Framework :: Django",
     "Programming Language :: Python :: 3",
 ]
+
+[project.optional-dependencies]
+# Excel downloads. Without it, reports are CSV and the printable page.
+excel = ["openpyxl>=3.1"]
 
 [project.urls]
 Homepage = "https://github.com/mattivaisanen/netbox-group-review"

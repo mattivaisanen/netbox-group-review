@@ -8,13 +8,14 @@ ISO/IEC 27001 (control 5.18, access rights) expect these rights to be
 reviewed at planned intervals, and the review to be recorded. This plugin
 does that review inside NetBox:
 
-1. It reads groups from Active Directory over LDAP (read-only).
-2. You pick the groups that need reviewing and who reviews each one.
-3. Once a year (or at the interval you set) a review starts for each
+1. You search Active Directory by group name and add the groups that
+   need reviewing, with who reviews each one. AD is only read, never
+   changed.
+2. Once a year (or at the interval you set) a review starts for each
    group. The reviewer goes through the members one by one and marks
    each as **Approve** or **Remove**, with a comment.
-4. Every decision is stored with who made it and when. The finished
-   review can be downloaded as Excel, CSV or a printable page (PDF), and
+3. Every decision is stored with who made it and when. The finished
+   review can be downloaded as CSV, Excel or a printable page (PDF), and
    handed to an auditor as evidence.
 
 For each member the reviewer sees:
@@ -31,6 +32,12 @@ the review, which closes the loop for the auditor.
 ## Requirements
 
 - NetBox 4.7 or later
+- [python-ldap](https://www.python-ldap.org/), the library NetBox's own
+  LDAP login uses. If NetBox already signs users in with LDAP, it is
+  installed. Otherwise it needs the OpenLDAP development packages to build
+  (`libldap2-dev libsasl2-dev` on Debian and Ubuntu).
+- Optional: openpyxl, for Excel downloads. Without it reports are CSV and
+  a printable page.
 - An AD account that can read the groups and users (a normal domain user
   is enough)
 
@@ -39,6 +46,8 @@ the review, which closes the loop for the auditor.
 ```bash
 source /opt/netbox/venv/bin/activate
 pip install git+https://github.com/mattivaisanen/netbox-group-review.git
+# or, with Excel downloads:
+pip install "netbox-group-review[excel] @ git+https://github.com/mattivaisanen/netbox-group-review.git"
 ```
 
 Add the plugin to `configuration.py`:
@@ -51,7 +60,7 @@ PLUGINS_CONFIG = {
         'server_uri': 'ldaps://dc01.example.org',
         'bind_dn': 'CN=svc-netbox,OU=Service Accounts,DC=example,DC=org',
         'bind_password': '...',
-        'group_base_dn': 'OU=Groups,DC=example,DC=org',
+        'base_dn': 'DC=example,DC=org',
     },
 }
 ```

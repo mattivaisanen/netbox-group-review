@@ -1,6 +1,7 @@
 """Parsing of raw LDAP values. Needs no directory."""
 import uuid
 from datetime import datetime, timezone
+from unittest import mock
 
 from django.test import SimpleTestCase
 
@@ -78,14 +79,14 @@ class FakeConnection:
     """Answers ranged reads the way AD does: at most `page` values per answer."""
 
     def __init__(self, values, page):
-        self.values, self.page, self.response = values, page, []
+        self.values, self.page = values, page
 
-    def search(self, dn, search_filter, scope, attributes):
+    def search_s(self, dn, scope, search_filter, attributes):
         name, _, wanted = attributes[0].partition(';range=')
         low = int(wanted.split('-')[0])
         chunk = self.values[low:low + self.page]
         high = '*' if low + self.page >= len(self.values) else str(low + self.page - 1)
-        self.response = [{'raw_attributes': {f'{name};range={low}-{high}': chunk}}]
+        return [(dn, {f'{name};range={low}-{high}': chunk})]
 
 
 class RangedReadTest(SimpleTestCase):
@@ -95,3 +96,53 @@ class RangedReadTest(SimpleTestCase):
         values = [f'CN=user{i}'.encode() for i in range(3200)]
         directory.connection = FakeConnection(values, page=1500)
         self.assertEqual(directory._read_ranged('CN=group', 'member'), values)
+
+
+class BaseDNTest(SimpleTestCase):
+
+    def test_groups_from_several_base_dns_once_each(self):
+        guid = uuid.uuid4()
+        raw = {'objectGUID': [guid.bytes_le], 'sAMAccountName': [b'Admins']}
+        settings = {
+            'base_dn': ['OU=A,DC=example,DC=org', 'DC=example,DC=org'], 'group_filter': '(objectClass=group)',
+            'search_limit': 50,
+        }
+        directory = ldap.Directory.__new__(ldap.Directory)
+        searched = []
+
+        def search(base, search_filter, attributes, scope=None):
+            searched.append(base)
+            return [('CN=Admins,OU=A,DC=example,DC=org', raw)]
+
+        with mock.patch.object(ldap, '_setting', settings.get), mock.patch.object(directory, '_search', search):
+            groups, more = directory.find_groups('adm')
+        self.assertEqual(searched, settings['base_dn'])
+        # Both bases contain the group; it is listed once.
+        self.assertEqual([group.name for group in groups], ['Admins'])
+        self.assertFalse(more)
+
+    def test_search_text_is_escaped(self):
+        settings = {'base_dn': 'DC=example,DC=org', 'group_filter': '(objectClass=group)', 'search_limit': 50}
+        directory = ldap.Directory.__new__(ldap.Directory)
+        filters = []
+
+        def search(base, search_filter, attributes, scope=None):
+            filters.append(search_filter)
+            return []
+
+        with mock.patch.object(ldap, '_setting', settings.get), mock.patch.object(directory, '_search', search):
+            directory.find_groups('a*)(b')
+            directory.group_by_guid(uuid.UUID('01020304-0506-0708-090a-0b0c0d0e0f10'))
+        self.assertIn(r'(cn=*a\2a\29\28b*)', filters[0])
+        # objectGUID bytes are little-endian in the first three fields.
+        self.assertIn(r'(objectGUID=\04\03\02\01\06\05\08\07\09\0a', filters[1])
+
+
+class ReadOnlyConnectionTest(SimpleTestCase):
+
+    def test_write_calls_are_refused(self):
+        connection = ldap.ReadOnlyConnection(mock.Mock())
+        connection.search_s('DC=example,DC=org', 0, '(objectClass=*)', [])
+        for name in ('add_s', 'modify_s', 'delete_s', 'modrdn_s', 'rename_s', 'passwd_s', 'add_ext', 'modify_ext'):
+            with self.subTest(name=name), self.assertRaises(AttributeError):
+                getattr(connection, name)

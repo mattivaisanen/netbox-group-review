@@ -37,6 +37,23 @@ class ADGroupForm(NetBoxModelForm):
         fields = ('review_enabled', 'review_interval_days', 'reviewer', 'reviewer_group', 'comments', 'tags')
 
 
+class FindGroupsForm(forms.Form):
+    """The search box of the "Add from AD" page."""
+    q = forms.CharField(
+        min_length=2, max_length=100, label=_('Group name'),
+        help_text=_('Part of the group name or description. Searches the whole directory.'),
+    )
+
+
+class AddGroupsForm(forms.Form):
+    """Review settings given to the groups added from AD."""
+    review_interval_days = forms.IntegerField(
+        min_value=1, initial=365, label=_('Review interval (days)'),
+    )
+    reviewer = DynamicModelChoiceField(queryset=User.objects.all(), required=False, label=_('Reviewer'))
+    reviewer_group = DynamicModelChoiceField(queryset=Group.objects.all(), required=False, label=_('Reviewer group'))
+
+
 class ADGroupBulkEditForm(NetBoxModelBulkEditForm):
     """Select (or deselect) many groups for review at once."""
     model = ADGroup
