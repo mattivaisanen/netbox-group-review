@@ -10,13 +10,12 @@ NetBox. Read-only towards the directory.
   is how a removal decided in a review is confirmed.
 
 Rows are saved only when their data changed. Sync writes are system
-writes: they run outside the user's request (see system_writes()), so they
-are not entered in NetBox's change log under the user who started the sync,
-and plugins that act on user changes (such as approval workflows) leave
-them alone.
+writes (see system_writes()): they are not entered in NetBox's change log
+under the user who started the sync, and they skip the approval gating of
+netbox-change-approval when that plugin is installed.
 """
 import logging
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 
 from django.db import transaction
@@ -54,12 +53,28 @@ class SyncResult:
         return text
 
 
+def _approval_bypass():
+    """
+    netbox-change-approval gates every NetBox model save, and a save with no
+    user always needs approval. Its applying_change flag is what it sets
+    itself while writing an approved change; with it set, gating lets the
+    write through. A null context when that plugin isn't installed.
+    """
+    try:
+        from netbox_change_approval.context import applying_change_on
+    except ImportError:
+        return nullcontext()
+    return applying_change_on()
+
+
 @contextmanager
 def system_writes():
-    """Run the enclosed writes as the system, not as the current web request's user."""
+    """Run the enclosed writes as the system, not as the current web request's
+    user, and without approval gating."""
     token = current_request.set(None)
     try:
-        yield
+        with _approval_bypass():
+            yield
     finally:
         current_request.reset(token)
 
