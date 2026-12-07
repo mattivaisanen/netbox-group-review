@@ -19,16 +19,6 @@ menu = PluginMenu(
                 link_text=_('Groups'),
                 permissions=['netbox_group_review.view_adgroup'],
             ),
-            PluginMenuItem(
-                link='plugins:netbox_group_review:adaccount_list',
-                link_text=_('Accounts'),
-                permissions=['netbox_group_review.view_adaccount'],
-            ),
-            PluginMenuItem(
-                link='plugins:netbox_group_review:groupmembership_list',
-                link_text=_('Memberships'),
-                permissions=['netbox_group_review.view_groupmembership'],
-            ),
         )),
     ),
 )

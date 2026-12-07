@@ -60,7 +60,7 @@
       <h2 class="card-header">{% trans "Reviews" %}</h2>
       <div class="table-responsive">{% render_table campaign_table 'inc/table.html' %}</div>
     </div>
-    <div class="card">
+    <div class="card" id="members">
       <h2 class="card-header">
         {% trans "Current Members" %}
         {% if perms.netbox_group_review.view_groupmembership %}

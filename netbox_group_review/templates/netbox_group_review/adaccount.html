@@ -4,6 +4,11 @@
 {% load render_table from django_tables2 %}
 {% load i18n %}
 
+{% block breadcrumbs %}
+  {# Accounts have no list page; their groups are the way back. #}
+  <li class="breadcrumb-item"><a href="{% url 'plugins:netbox_group_review:adgroup_list' %}">{% trans "AD Groups" %}</a></li>
+{% endblock %}
+
 {% block content %}
 <div class="row mb-3">
   <div class="col col-md-6">
