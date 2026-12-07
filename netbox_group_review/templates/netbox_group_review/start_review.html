@@ -1,0 +1,45 @@
+{% extends 'generic/_base.html' %}
+{% load form_helpers %}
+{% load i18n %}
+
+{% block title %}{% trans "Start Review" %}{% endblock %}
+
+{% block content %}
+<form method="post" action="{% url 'plugins:netbox_group_review:adgroup_start_review' %}" class="form-object-edit mt-3">
+  {% csrf_token %}
+  <input type="hidden" name="return_url" value="{{ return_url }}">
+  {% for group in groups %}<input type="hidden" name="pk" value="{{ group.pk }}">{% endfor %}
+
+  <div class="card mb-3">
+    <h2 class="card-header">{% trans "Groups" %}</h2>
+    <table class="table table-hover">
+      <thead><tr><th>{% trans "Group" %}</th><th>{% trans "Reviewer" %}</th><th>{% trans "Members synced" %}</th><th></th></tr></thead>
+      <tbody>
+        {% for group in groups %}
+          <tr>
+            <td><a href="{{ group.get_absolute_url }}">{{ group }}</a></td>
+            <td>{{ group.reviewer|default:group.reviewer_group|default:"—" }}</td>
+            <td>{{ group.members_synced|isodatetime|default:"—" }}</td>
+            <td>{% if group.open_review %}<span class="text-danger">{% trans "Already has an open review" %}</span>{% endif %}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="text-secondary">{% trans "No groups selected." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="card-footer text-secondary small">
+      {% trans "Members are read from AD again before the review starts. Each review keeps a copy of the member data, so later changes in AD do not change it." %}
+    </div>
+  </div>
+
+  <div class="field-group my-3">
+    {% render_field form.due_date %}
+    {% render_field form.name %}
+  </div>
+
+  <div class="text-end my-3">
+    {% if return_url %}<a href="{{ return_url }}" class="btn btn-outline-secondary">{% trans "Cancel" %}</a>{% endif %}
+    <button type="submit" name="_apply" class="btn btn-primary"{% if not groups %} disabled{% endif %}>{% trans "Start Review" %}</button>
+  </div>
+</form>
+{% endblock %}

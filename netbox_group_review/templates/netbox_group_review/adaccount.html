@@ -1,0 +1,76 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+{% load plugins %}
+{% load render_table from django_tables2 %}
+{% load i18n %}
+
+{% block content %}
+<div class="row mb-3">
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "AD Account" %}</h2>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">{% trans "Account name" %}</th><td>{{ object.sam_account_name|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Display name" %}</th><td>{{ object.display_name|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Type" %}</th><td>{% badge object.get_account_type_display bg_color=object.get_account_type_color %}</td></tr>
+        <tr><th scope="row">{% trans "Enabled" %}</th><td>{% if object.enabled is None %}{{ ''|placeholder }}{% else %}{% checkmark object.enabled %}{% endif %}</td></tr>
+        <tr><th scope="row">{% trans "UPN" %}</th><td>{{ object.user_principal_name|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Email" %}</th><td>{{ object.email|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Description" %}</th><td>{{ object.description|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Distinguished name" %}</th><td><code>{{ object.distinguished_name }}</code></td></tr>
+        <tr><th scope="row">{% trans "Object GUID" %}</th><td>{% if object.object_guid %}<code>{{ object.object_guid }}</code>{% else %}{{ ''|placeholder }}{% endif %}</td></tr>
+      </table>
+    </div>
+    {% include 'inc/panels/tags.html' %}
+    {% plugin_left_page object %}
+  </div>
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "Activity" %}</h2>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">{% trans "Created in AD" %}</th><td>{{ object.when_created|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Last logon" %}</th><td>{{ object.last_logon|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Password last set" %}</th><td>{{ object.password_last_set|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Account expires" %}</th><td>{{ object.account_expires|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Last synced" %}</th><td>{{ object.last_synced|isodatetime|placeholder }}</td></tr>
+      </table>
+      <div class="card-footer text-secondary small">
+        {% trans "Last logon is AD's lastLogonTimestamp, which can lag the real last logon by up to 14 days." %}
+      </div>
+    </div>
+    {% include 'inc/panels/custom_fields.html' %}
+    {% plugin_right_page object %}
+  </div>
+</div>
+<div class="row mb-3">
+  <div class="col col-md-12">
+    <div class="card">
+      <h2 class="card-header">{% trans "Group Memberships" %}</h2>
+      <div class="table-responsive">{% render_table membership_table 'inc/table.html' %}</div>
+    </div>
+    <div class="card">
+      <h2 class="card-header">{% trans "Review Decisions" %}</h2>
+      <table class="table table-hover">
+        <thead><tr>
+          <th>{% trans "Review" %}</th><th>{% trans "Group" %}</th><th>{% trans "Decision" %}</th>
+          <th>{% trans "Comment" %}</th><th>{% trans "Decided by" %}</th><th>{% trans "Decided at" %}</th>
+        </tr></thead>
+        <tbody>
+          {% for item in review_items %}
+            <tr>
+              <td>{{ item.campaign|linkify }}</td>
+              <td>{{ item.campaign.group|linkify }}</td>
+              <td>{% badge item.get_decision_display bg_color=item.get_decision_color %}</td>
+              <td>{{ item.comment|placeholder }}</td>
+              <td>{{ item.decided_by_name|placeholder }}</td>
+              <td>{{ item.decided_at|isodatetime|placeholder }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="text-secondary">{% trans "None" %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netbox-group-review"
+version = "0.1.0"
+description = "Periodic access reviews of Active Directory group membership in NetBox, with audit reports."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Matti" }]
+requires-python = ">=3.12"
+# NetBox brings Django. The supported NetBox versions are checked at
+# startup (min_version in netbox_group_review/__init__.py).
+dependencies = [
+    "ldap3>=2.9",
+    "openpyxl>=3.1",
+]
+classifiers = [
+    "Framework :: Django",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/mattivaisanen/netbox-group-review"
+Documentation = "https://github.com/mattivaisanen/netbox-group-review/tree/main/docs"
+
+[tool.setuptools.packages.find]
+include = ["netbox_group_review*"]
+
+# Templates are not Python files, so they must be listed to end up in the wheel.
+[tool.setuptools.package-data]
+netbox_group_review = ["templates/**/*.html"]
+
+[tool.ruff]
+line-length = 120

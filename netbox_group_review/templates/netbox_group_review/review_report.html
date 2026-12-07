@@ -1,0 +1,55 @@
+{% load i18n %}<!DOCTYPE html>
+{# A plain page made for printing or "Save as PDF" in the browser. #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ object.group.name }} – {{ object.name }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; font-size: 11px; margin: 1.5cm; color: #111; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    h2 { font-size: 14px; margin: 18px 0 6px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #bbb; padding: 3px 5px; text-align: left; vertical-align: top; }
+    th { background: #eee; }
+    table.summary { width: auto; }
+    table.summary th { width: 11rem; }
+    .remove { color: #b00; font-weight: bold; }
+    .pending { color: #777; }
+    .signature { margin-top: 32px; display: flex; gap: 48px; }
+    .signature div { border-top: 1px solid #111; width: 16rem; padding-top: 4px; }
+    .no-print { margin-bottom: 12px; }
+    @media print { .no-print { display: none; } body { margin: 0; } @page { size: A4 landscape; margin: 1cm; } }
+  </style>
+</head>
+<body>
+  <div class="no-print"><button onclick="window.print()">{% trans "Print / Save as PDF" %}</button></div>
+  <h1>{% trans "Access review" %}: {{ object.group.name }}</h1>
+  <div>{{ object.name }}</div>
+
+  <h2>{% trans "Summary" %}</h2>
+  <table class="summary">
+    {% for label, value in summary %}
+      <tr><th>{{ label }}</th><td>{{ value|linebreaksbr }}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h2>{% trans "Members" %}</h2>
+  <table>
+    <thead><tr>{% for title in header %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          {% for value in row %}
+            <td{% if forloop.counter == 12 %} class="{% if value == 'Remove' %}remove{% elif value == 'Pending' %}pending{% endif %}"{% endif %}>{{ value }}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="signature">
+    <div>{% trans "Reviewer, date" %}</div>
+    <div>{% trans "Approved by, date" %}</div>
+  </div>
+</body>
+</html>

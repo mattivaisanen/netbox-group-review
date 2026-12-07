@@ -1,0 +1,85 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+{% load plugins %}
+{% load render_table from django_tables2 %}
+{% load i18n %}
+
+{% block extra_controls %}
+  {% if perms.netbox_group_review.add_reviewcampaign and not open_review and object.members_synced %}
+    <a href="{% url 'plugins:netbox_group_review:adgroup_start_review' %}?pk={{ object.pk }}&return_url={{ object.get_absolute_url }}" class="btn btn-primary">
+      <i class="mdi mdi-account-check-outline" aria-hidden="true"></i> {% trans "Start Review" %}
+    </a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "AD Group" %}</h2>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">{% trans "Name" %}</th><td>{{ object.name }}</td></tr>
+        <tr><th scope="row">{% trans "Description" %}</th><td>{{ object.description|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Distinguished name" %}</th><td><code>{{ object.distinguished_name }}</code></td></tr>
+        <tr><th scope="row">{% trans "Object GUID" %}</th><td><code>{{ object.object_guid }}</code></td></tr>
+        <tr><th scope="row">{% trans "Created in AD" %}</th><td>{{ object.when_created|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "In AD" %}</th><td>{% checkmark object.in_directory %}</td></tr>
+        <tr><th scope="row">{% trans "Last synced" %}</th><td>{{ object.last_synced|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Members synced" %}</th><td>{{ object.members_synced|isodatetime|placeholder }}</td></tr>
+      </table>
+    </div>
+    {% include 'inc/panels/tags.html' %}
+    {% plugin_left_page object %}
+  </div>
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "Review" %}</h2>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">{% trans "Under review" %}</th><td>{% checkmark object.review_enabled %}</td></tr>
+        <tr><th scope="row">{% trans "Interval" %}</th><td>{% blocktrans with days=object.review_interval_days %}{{ days }} days{% endblocktrans %}</td></tr>
+        <tr><th scope="row">{% trans "Reviewer" %}</th><td>{{ object.reviewer|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Reviewer group" %}</th><td>{{ object.reviewer_group|linkify|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Next review" %}</th><td>
+          {% if object.review_enabled %}
+            <span class="{% if object.review_due_now %}text-danger{% endif %}">{{ object.next_review_due|isodate }}</span>
+          {% else %}{{ ''|placeholder }}{% endif %}
+        </td></tr>
+        <tr><th scope="row">{% trans "Open review" %}</th><td>{{ open_review|linkify|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Current members" %}</th><td>{{ member_count }}</td></tr>
+      </table>
+    </div>
+    {% include 'inc/panels/comments.html' %}
+    {% include 'inc/panels/custom_fields.html' %}
+    {% plugin_right_page object %}
+  </div>
+</div>
+
+<div class="row mb-3">
+  <div class="col col-md-12">
+    <div class="card">
+      <h2 class="card-header">{% trans "Reviews" %}</h2>
+      <div class="table-responsive">{% render_table campaign_table 'inc/table.html' %}</div>
+    </div>
+    <div class="card">
+      <h2 class="card-header">
+        {% trans "Current Members" %}
+        {% if perms.netbox_group_review.view_groupmembership %}
+          <div class="card-actions">
+            <a href="{% url 'plugins:netbox_group_review:adgroup_members_report' pk=object.pk %}?format=csv" class="btn btn-ghost-primary btn-sm">
+              <i class="mdi mdi-download" aria-hidden="true"></i> CSV
+            </a>
+            <a href="{% url 'plugins:netbox_group_review:adgroup_members_report' pk=object.pk %}?format=xlsx" class="btn btn-ghost-primary btn-sm">
+              <i class="mdi mdi-download" aria-hidden="true"></i> Excel
+            </a>
+          </div>
+        {% endif %}
+      </h2>
+      {% if not object.members_synced %}
+        <div class="card-body text-secondary">{% trans "Members are read for groups under review. Mark the group as under review and sync." %}</div>
+      {% else %}
+        <div class="table-responsive">{% render_table member_table 'inc/table.html' %}</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

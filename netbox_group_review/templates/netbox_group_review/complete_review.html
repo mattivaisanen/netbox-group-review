@@ -1,0 +1,30 @@
+{% extends 'generic/_base.html' %}
+{% load form_helpers %}
+{% load i18n %}
+
+{% block title %}{% blocktrans with name=object.name %}Complete {{ name }}{% endblocktrans %}{% endblock %}
+
+{% block content %}
+<form method="post" class="form-object-edit mt-3">
+  {% csrf_token %}
+  <div class="card mb-3">
+    <h2 class="card-header">{{ object.group }}</h2>
+    <table class="table attr-table">
+      <tr><th scope="row">{% trans "Members" %}</th><td>{{ counts.total }}</td></tr>
+      <tr><th scope="row">{% trans "Approved" %}</th><td>{{ counts.approve }}</td></tr>
+      <tr><th scope="row">{% trans "Remove" %}</th><td>{{ counts.remove }}</td></tr>
+      <tr><th scope="row">{% trans "Pending" %}</th><td class="{% if counts.pending %}text-danger{% endif %}">{{ counts.pending }}</td></tr>
+    </table>
+    <div class="card-footer text-secondary small">
+      {% trans "Decisions cannot be changed after the review is completed. Members marked for removal must be removed in AD; the next sync records when that happens." %}
+    </div>
+  </div>
+  <div class="field-group my-3">
+    {% render_field form.comments %}
+  </div>
+  <div class="text-end my-3">
+    <a href="{{ object.get_absolute_url }}" class="btn btn-outline-secondary">{% trans "Back" %}</a>
+    <button type="submit" class="btn btn-green"{% if counts.pending %} disabled{% endif %}>{% trans "Complete Review" %}</button>
+  </div>
+</form>
+{% endblock %}

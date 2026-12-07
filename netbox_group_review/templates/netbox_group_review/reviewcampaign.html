@@ -1,0 +1,166 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+{% load plugins %}
+{% load i18n %}
+
+{% block extra_controls %}
+  {% if can_review %}
+    <a href="{% url 'plugins:netbox_group_review:reviewcampaign_complete' pk=object.pk %}" class="btn btn-green">
+      <i class="mdi mdi-check-all" aria-hidden="true"></i> {% trans "Complete Review" %}
+    </a>
+  {% endif %}
+  {% if object.is_open and perms.netbox_group_review.change_reviewcampaign %}
+    <form action="{% url 'plugins:netbox_group_review:reviewcampaign_cancel' pk=object.pk %}" method="post" class="d-inline">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary">
+        <i class="mdi mdi-cancel" aria-hidden="true"></i> {% trans "Cancel Review" %}
+      </button>
+    </form>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "Review" %}</h2>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">{% trans "Group" %}</th><td>{{ object.group|linkify }}</td></tr>
+        <tr><th scope="row">{% trans "Status" %}</th><td>{% badge object.get_status_display bg_color=object.get_status_color %}</td></tr>
+        <tr><th scope="row">{% trans "Reviewer" %}</th><td>{{ object.reviewer|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Reviewer group" %}</th><td>{{ object.reviewer_group|linkify|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Due date" %}</th><td><span class="{% if object.is_overdue %}text-danger{% endif %}">{{ object.due_date|isodate }}</span></td></tr>
+        <tr><th scope="row">{% trans "Started" %}</th><td>{{ object.created|isodatetime }} ({{ object.started_by }})</td></tr>
+        <tr><th scope="row">{% trans "Member data as of" %}</th><td>{{ object.data_as_of|isodatetime|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Completed" %}</th><td>{% if object.completed_at %}{{ object.completed_at|isodatetime }} ({{ object.completed_by }}){% else %}{{ ''|placeholder }}{% endif %}</td></tr>
+      </table>
+    </div>
+    {% include 'inc/panels/tags.html' %}
+    {% plugin_left_page object %}
+  </div>
+  <div class="col col-md-6">
+    <div class="card">
+      <h2 class="card-header">{% trans "Progress" %}</h2>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">{% trans "Members" %}</th><td>{{ counts.total }}</td></tr>
+        <tr><th scope="row"><span class="badge text-bg-green">{% trans "Approved" %}</span></th><td>{{ counts.approve }}</td></tr>
+        <tr><th scope="row"><span class="badge text-bg-red">{% trans "Remove" %}</span></th><td>{{ counts.remove }}</td></tr>
+        <tr><th scope="row"><span class="badge text-bg-gray">{% trans "Pending" %}</span></th><td>{{ counts.pending }}</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h2 class="card-header">{% trans "Report" %}</h2>
+      <div class="card-body">
+        <a href="{% url 'plugins:netbox_group_review:reviewcampaign_report' pk=object.pk %}?format=print" target="_blank" class="btn btn-outline-primary btn-sm">
+          <i class="mdi mdi-printer" aria-hidden="true"></i> {% trans "Printable / PDF" %}
+        </a>
+        <a href="{% url 'plugins:netbox_group_review:reviewcampaign_report' pk=object.pk %}?format=xlsx" class="btn btn-outline-primary btn-sm">
+          <i class="mdi mdi-microsoft-excel" aria-hidden="true"></i> Excel
+        </a>
+        <a href="{% url 'plugins:netbox_group_review:reviewcampaign_report' pk=object.pk %}?format=csv" class="btn btn-outline-primary btn-sm">
+          <i class="mdi mdi-file-delimited-outline" aria-hidden="true"></i> CSV
+        </a>
+      </div>
+    </div>
+    {% include 'inc/panels/comments.html' %}
+    {% include 'inc/panels/custom_fields.html' %}
+    {% plugin_right_page object %}
+  </div>
+</div>
+
+<div class="row mb-3">
+  <div class="col col-md-12">
+    <ul class="nav nav-pills mb-2">
+      {% for value, label in decision_filters %}
+        <li class="nav-item">
+          <a class="nav-link{% if decision_filter == value %} active{% endif %}" href="?{% if value %}decision={{ value }}{% endif %}">{{ label }}</a>
+        </li>
+      {% endfor %}
+    </ul>
+
+    <form method="post" action="{% url 'plugins:netbox_group_review:reviewcampaign_decide' pk=object.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="return_url" value="{{ request.get_full_path }}">
+      <div class="card">
+        <h2 class="card-header">{% trans "Members" %}</h2>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle">
+            <thead>
+              <tr>
+                <th>{% trans "Account" %}</th>
+                <th>{% trans "Type" %}</th>
+                <th>{% trans "Enabled" %}</th>
+                <th>{% trans "Created in AD" %}</th>
+                <th>{% trans "Last logon" %}</th>
+                <th>{% trans "Member since" %}</th>
+                <th>{% trans "Decision" %}</th>
+                <th style="min-width: 16rem">{% trans "Comment" %}</th>
+                <th>{% trans "Decided" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in items %}
+                <tr>
+                  <td>
+                    {% if item.account %}<a href="{{ item.account.get_absolute_url }}">{{ item }}</a>{% else %}{{ item }}{% endif %}
+                    {% if item.display_name %}<div class="small text-secondary">{{ item.display_name }}</div>{% endif %}
+                  </td>
+                  <td>{% badge item.get_account_type_display bg_color=item.get_account_type_color %}</td>
+                  <td>
+                    {% if item.enabled is None %}{{ ''|placeholder }}
+                    {% elif item.enabled %}<span class="badge text-bg-green">{% trans "Yes" %}</span>
+                    {% else %}<span class="badge text-bg-red">{% trans "Disabled" %}</span>{% endif %}
+                  </td>
+                  <td>
+                    {{ item.when_created|isodate|placeholder }}
+                    {% if item.account_age_days is not None %}<div class="small text-secondary">{% blocktrans with days=item.account_age_days %}{{ days }} days old{% endblocktrans %}</div>{% endif %}
+                  </td>
+                  <td>
+                    {% if item.last_logon %}
+                      <span class="{% if item.days_since_logon > stale_logon_days %}text-warning fw-bold{% endif %}">{{ item.last_logon|isodate }}</span>
+                      <div class="small text-secondary">{% blocktrans with days=item.days_since_logon %}{{ days }} days ago{% endblocktrans %}</div>
+                    {% elif item.account_type == 'user' %}
+                      <span class="text-warning fw-bold">{% trans "Never" %}</span>
+                    {% else %}{{ ''|placeholder }}{% endif %}
+                  </td>
+                  <td>
+                    {{ item.member_since|isodate|placeholder }}
+                    {% if item.days_in_group is not None %}<div class="small text-secondary">{% blocktrans with days=item.days_in_group %}{{ days }} days{% endblocktrans %}{% if item.member_since_source == 'first_seen' %} ({% trans "first seen" %}){% endif %}</div>{% endif %}
+                  </td>
+                  {% if can_review and not item.self_review %}
+                    <td>
+                      <select name="decision_{{ item.pk }}" class="form-select form-select-sm" aria-label="{% trans 'Decision' %}">
+                        <option value="">--</option>
+                        <option value="approve"{% if item.decision == 'approve' %} selected{% endif %}>{% trans "Approve" %}</option>
+                        <option value="remove"{% if item.decision == 'remove' %} selected{% endif %}>{% trans "Remove" %}</option>
+                      </select>
+                    </td>
+                    <td><input type="text" name="comment_{{ item.pk }}" value="{{ item.comment }}" class="form-control form-control-sm" placeholder="{% trans 'Required for Remove' %}"></td>
+                  {% else %}
+                    <td>{% badge item.get_decision_display bg_color=item.get_decision_color %}</td>
+                    <td>
+                      {{ item.comment|placeholder }}
+                      {% if can_review and item.self_review %}<div class="small text-secondary">{% trans "Your own account: another reviewer must decide." %}</div>{% endif %}
+                    </td>
+                  {% endif %}
+                  <td class="small">
+                    {% if item.decided_at %}{{ item.decided_by_name }}<div class="text-secondary">{{ item.decided_at|isodatetime }}</div>{% endif %}
+                    {% if item.decision == 'remove' and item.removed_from_group %}<div class="text-success">{% trans "Removed in AD" %} {{ item.removed_from_group|isodate }}</div>{% endif %}
+                  </td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="9" class="text-secondary">{% trans "No members." %}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if can_review and items %}
+          <div class="card-footer text-end">
+            <button type="submit" class="btn btn-primary"><i class="mdi mdi-content-save" aria-hidden="true"></i> {% trans "Save Decisions" %}</button>
+          </div>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
