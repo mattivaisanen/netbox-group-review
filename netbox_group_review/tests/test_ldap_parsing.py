@@ -146,3 +146,35 @@ class ReadOnlyConnectionTest(SimpleTestCase):
         for name in ('add_s', 'modify_s', 'delete_s', 'modrdn_s', 'rename_s', 'passwd_s', 'add_ext', 'modify_ext'):
             with self.subTest(name=name), self.assertRaises(AttributeError):
                 getattr(connection, name)
+
+
+class ErrorMessageTest(SimpleTestCase):
+
+    def test_server_down_gives_a_hint(self):
+        import ldap as python_ldap
+
+        error = python_ldap.SERVER_DOWN({
+            'desc': "Can't contact LDAP server", 'info': '(unknown error code)', 'errno': 104,
+        })
+        message = ldap._ldap_message(error)
+        self.assertIn("Can't contact LDAP server", message)
+        self.assertNotIn('unknown error code', message)
+        self.assertIn('ca_cert_file', message)
+
+
+class SystemCATest(SimpleTestCase):
+
+    def test_finds_an_existing_bundle(self):
+        with mock.patch('os.path.isfile', side_effect=lambda path: path == '/etc/pki/tls/certs/ca-bundle.crt'), \
+                mock.patch('ssl.get_default_verify_paths') as paths:
+            paths.return_value.cafile = None
+            paths.return_value.openssl_cafile = '/usr/lib/ssl/cert.pem'
+            self.assertEqual(ldap.system_ca_file(), '/etc/pki/tls/certs/ca-bundle.crt')
+
+
+class ServerURITest(SimpleTestCase):
+
+    def test_list_of_servers(self):
+        settings = {'server_uri': ['ldaps://dc01.example.org', 'ldaps://dc02.example.org']}
+        with mock.patch.object(ldap, '_setting', settings.get):
+            self.assertEqual(ldap.server_uris(), 'ldaps://dc01.example.org ldaps://dc02.example.org')

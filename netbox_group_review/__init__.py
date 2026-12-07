@@ -18,7 +18,8 @@ class GroupReviewConfig(PluginConfig):
     # Set in configuration.py (PLUGINS_CONFIG['netbox_group_review']).
     # See docs/configuration.md.
     default_settings = {
-        # Connection. server_uri accepts ldap:// or ldaps://.
+        # Connection. server_uri accepts ldap:// or ldaps://, one URI or a
+        # list (tried in order, for failover between domain controllers).
         'server_uri': '',
         'bind_dn': '',
         'bind_password': '',

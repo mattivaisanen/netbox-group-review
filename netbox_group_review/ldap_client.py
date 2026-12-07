@@ -223,17 +223,80 @@ def _setting(name):
 def _base_dns(name):
     """A base DN setting as a list: one DN or a list of DNs."""
     value = _setting(name) or []
+    if not value and name == 'base_dn':
+        # The setting's name before 0.1.0; still read so old configurations work.
+        value = _setting('group_base_dn') or []
     return [value] if isinstance(value, str) else [dn for dn in value if dn]
 
 
 def _ldap_message(error):
-    """python-ldap errors carry a dict with 'desc' and sometimes 'info'."""
+    """
+    A readable message from a python-ldap error. Those carry a dict with
+    'desc', and often 'info' and 'errno'. "Can't contact LDAP server" covers
+    both network and TLS failures, so a hint is added.
+    """
+    import os
+
     details = error.args[0] if error.args and isinstance(error.args[0], dict) else {}
-    return ': '.join(filter(None, (details.get('desc'), details.get('info')))) or str(error)
+    parts = [details.get('desc'), details.get('info')]
+    if details.get('errno'):
+        parts.append(os.strerror(details['errno']))
+    message = ': '.join(part for part in parts if part and part != '(unknown error code)') or str(error)
+    if type(error).__name__ == 'SERVER_DOWN':
+        message += (
+            ' (Check the host name and port in server_uri. With ldaps:// or start_tls the server certificate'
+            ' must be trusted (ca_cert_file) and match the host name.)'
+        )
+    return message
+
+
+# Where Linux distributions keep the system CA bundle.
+SYSTEM_CA_FILES = (
+    '/etc/ssl/certs/ca-certificates.crt',  # Debian, Ubuntu
+    '/etc/pki/tls/certs/ca-bundle.crt',  # RHEL, Fedora
+    '/etc/ssl/ca-bundle.pem',  # SUSE
+    '/etc/ssl/cert.pem',  # Alpine
+)
+
+
+def system_ca_file():
+    """The system's CA bundle, the one OpenSSL trusts, or None if not found."""
+    import os
+    import ssl
+
+    paths = ssl.get_default_verify_paths()
+    for path in (paths.cafile, paths.openssl_cafile, *SYSTEM_CA_FILES):
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+def server_uris():
+    """
+    server_uri as libldap takes it: one URI, or several separated by spaces.
+    libldap tries them in order until one answers, so a list of domain
+    controllers gives failover while each is verified by its own name.
+    """
+    value = _setting('server_uri') or ''
+    return value if isinstance(value, str) else ' '.join(uri for uri in value if uri)
+
+
+def config_problems():
+    """What keeps the plugin from reaching AD, as messages for the admin. Empty when all is set."""
+    problems = []
+    if not server_uris():
+        problems.append('server_uri is not set.')
+    if not _base_dns('base_dn'):
+        problems.append('base_dn is not set.')
+    try:
+        import ldap  # noqa: F401
+    except ImportError:
+        problems.append('python-ldap is not installed in NetBox\'s Python environment.')
+    return problems
 
 
 def is_configured():
-    return bool(_setting('server_uri') and _base_dns('base_dn'))
+    return not config_problems()
 
 
 class ReadOnlyConnection:
@@ -268,7 +331,7 @@ class Directory:
     def __init__(self):
         if not is_configured():
             raise ImproperlyConfigured(
-                'Set server_uri and base_dn in PLUGINS_CONFIG["netbox_group_review"].'
+                'AD connection (PLUGINS_CONFIG["netbox_group_review"]): ' + ' '.join(config_problems())
             )
         self.connection = None
 
@@ -277,7 +340,7 @@ class Directory:
         import ldap
 
         try:
-            connection = ldap.initialize(_setting('server_uri'))
+            connection = ldap.initialize(server_uris())
             connection.set_option(ldap.OPT_PROTOCOL_VERSION, 3)
             # AD returns referrals to other partitions; following them needs
             # credentials for those servers, so they are skipped.
@@ -286,15 +349,18 @@ class Directory:
             connection.set_option(ldap.OPT_TIMEOUT, _setting('timeout'))
             # Always verify the server certificate.
             connection.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_DEMAND)
-            if _setting('ca_cert_file'):
-                connection.set_option(ldap.OPT_X_TLS_CACERTFILE, _setting('ca_cert_file'))
+            # libldap does not always use the same CA store as OpenSSL, so
+            # it is given the CA file explicitly.
+            ca_file = _setting('ca_cert_file') or system_ca_file()
+            if ca_file:
+                connection.set_option(ldap.OPT_X_TLS_CACERTFILE, ca_file)
             # Applies the TLS options above; must come after them.
             connection.set_option(ldap.OPT_X_TLS_NEWCTX, 0)
             if _setting('start_tls'):
                 connection.start_tls_s()
             connection.simple_bind_s(_setting('bind_dn') or '', _setting('bind_password') or '')
         except ldap.LDAPError as error:
-            raise DirectoryError(f'Cannot connect to {_setting("server_uri")}: {_ldap_message(error)}') from error
+            raise DirectoryError(f'Cannot connect to {server_uris()}: {_ldap_message(error)}') from error
         self.connection = ReadOnlyConnection(connection)
         return self
 
