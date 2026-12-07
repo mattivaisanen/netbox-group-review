@@ -54,9 +54,11 @@
         <a href="{% url 'plugins:netbox_group_review:reviewcampaign_report' pk=object.pk %}?format=print" target="_blank" class="btn btn-outline-primary btn-sm">
           <i class="mdi mdi-printer" aria-hidden="true"></i> {% trans "Printable / PDF" %}
         </a>
+        {% if excel %}
         <a href="{% url 'plugins:netbox_group_review:reviewcampaign_report' pk=object.pk %}?format=xlsx" class="btn btn-outline-primary btn-sm">
           <i class="mdi mdi-microsoft-excel" aria-hidden="true"></i> Excel
         </a>
+        {% endif %}
         <a href="{% url 'plugins:netbox_group_review:reviewcampaign_report' pk=object.pk %}?format=csv" class="btn btn-outline-primary btn-sm">
           <i class="mdi mdi-file-delimited-outline" aria-hidden="true"></i> CSV
         </a>

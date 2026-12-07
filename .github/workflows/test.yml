@@ -64,8 +64,10 @@ jobs:
 
       - name: Install NetBox and the plugin
         run: |
+          # Build requirements of python-ldap.
+          sudo apt-get update -q && sudo apt-get install -y -q libldap2-dev libsasl2-dev
           pip install -r netbox/requirements.txt
-          pip install -e plugin
+          pip install -e "plugin[excel]"
 
       - name: Configure NetBox
         run: |

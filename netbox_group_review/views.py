@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q
@@ -18,9 +20,10 @@ from .campaigns import can_review, complete_campaign, decide, is_self_review, st
 from .choices import CampaignStatusChoices, DecisionChoices
 from .filtersets import ReviewItemFilterSet
 from .jobs import SyncJob
-from .ldap_client import is_configured
+from .ldap_client import Directory, DirectoryError, is_configured
 from .models import ADAccount, ADGroup, GroupMembership, ReviewCampaign
 from .object_actions import StartReview
+from .sync import add_groups
 
 
 def _safe_return_url(request, default):
@@ -80,6 +83,7 @@ class ADGroupView(generic.ObjectView):
             'member_table': member_table,
             'campaign_table': campaign_table,
             'open_review': instance.open_review,
+            'excel': reports.excel_available(),
         }
 
 
@@ -116,7 +120,7 @@ class ADGroupMembersReportView(ConditionalLoginRequiredMixin, View):
     def get(self, request, pk):
         _require(request, 'netbox_group_review.view_adgroup', 'netbox_group_review.view_groupmembership')
         group = get_object_or_404(ADGroup.objects.restrict(request.user, 'view'), pk=pk)
-        if request.GET.get('format') == 'xlsx':
+        if request.GET.get('format') == 'xlsx' and reports.excel_available():
             name = reports.filename(group.name, 'members', extension='xlsx')
             return reports.xlsx_response(name, reports.MEMBERS_HEADER, reports.member_rows(group))
         name = reports.filename(group.name, 'members', extension='csv')
@@ -181,16 +185,79 @@ class StartReviewView(ConditionalLoginRequiredMixin, View):
         })
 
 
-class SyncNowView(ConditionalLoginRequiredMixin, View):
-    """Run the AD sync now in the background worker."""
+@register_model_view(ADGroup, 'add_from_ad', path='add-from-ad', detail=False)
+class AddFromADView(ConditionalLoginRequiredMixin, View):
+    """
+    Find groups in AD by name and add the ticked ones. Only added groups are
+    kept in NetBox and synced, however many groups AD holds.
+    """
+    template_name = 'netbox_group_review/add_from_ad.html'
+
+    def get(self, request):
+        _require(request, 'netbox_group_review.add_adgroup')
+        if not is_configured():
+            messages.error(request, _('The AD connection is not configured.'))
+            return redirect('plugins:netbox_group_review:adgroup_list')
+        search_form = forms.FindGroupsForm(request.GET or None)
+        results, more = [], False
+        if search_form.is_valid():
+            try:
+                with Directory() as directory:
+                    results, more = directory.find_groups(search_form.cleaned_data['q'])
+            except DirectoryError as error:
+                messages.error(request, str(error))
+            added = set(ADGroup.objects.filter(
+                object_guid__in=[entry.object_guid for entry in results],
+            ).values_list('object_guid', flat=True))
+            for entry in results:
+                entry.added = entry.object_guid in added
+        return render(request, self.template_name, {
+            'search_form': search_form,
+            'add_form': forms.AddGroupsForm(),
+            'results': results,
+            'more': more,
+        })
 
     def post(self, request):
-        _require(request, 'netbox_group_review.change_adgroup')
+        _require(request, 'netbox_group_review.add_adgroup')
+        form = forms.AddGroupsForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, _('Check the review settings.'))
+            return redirect(request.get_full_path())
+        guids = []
+        for value in request.POST.getlist('guid'):
+            try:
+                guids.append(uuid.UUID(value))
+            except ValueError:
+                continue
+        try:
+            # Read each group again from AD: only what AD says is stored.
+            with Directory() as directory:
+                entries = [entry for entry in map(directory.group_by_guid, guids) if entry is not None]
+            groups, result = add_groups(entries, **form.cleaned_data)
+        except DirectoryError as error:
+            messages.error(request, str(error))
+            return redirect(request.get_full_path())
+        for error in result.errors:
+            messages.error(request, error)
+        messages.success(request, ngettext(
+            'Added {count} group.', 'Added {count} groups.', len(groups),
+        ).format(count=len(groups)))
+        if len(groups) == 1:
+            return redirect(groups[0].get_absolute_url())
+        return redirect('plugins:netbox_group_review:adgroup_list')
+
+
+class SyncNowView(ConditionalLoginRequiredMixin, View):
+    """Run the AD sync now in the background worker. Needs the "sync" action on AD groups."""
+
+    def post(self, request):
+        _require(request, 'netbox_group_review.sync_adgroup')
         if not is_configured():
             messages.error(request, _('The AD connection is not configured.'))
             return redirect('plugins:netbox_group_review:adgroup_list')
         job = SyncJob.enqueue(user=request.user)
-        messages.info(request, _('AD sync started. The job page shows its progress.'))
+        messages.info(request, _('Sync of the added groups started. The job page shows its progress.'))
         return redirect(job.get_absolute_url())
 
 
@@ -266,6 +333,7 @@ class ReviewCampaignView(generic.ObjectView):
             'counts': instance.counts(),
             'can_review': instance.is_open and can_review(request.user, instance),
             'decision_filter': request.GET.get('decision', ''),
+            'excel': reports.excel_available(),
             'stale_logon_days': get_plugin_config('netbox_group_review', 'stale_logon_days'),
             'decision_filters': (
                 ('', _('All')), (DecisionChoices.PENDING, _('Pending')),
@@ -385,7 +453,7 @@ class ReviewReportView(ConditionalLoginRequiredMixin, View):
         if export == 'csv':
             name = reports.filename(campaign.group.name, campaign.name, extension='csv')
             return reports.csv_response(name, reports.CAMPAIGN_HEADER, reports.campaign_rows(campaign))
-        if export == 'xlsx':
+        if export == 'xlsx' and reports.excel_available():
             name = reports.filename(campaign.group.name, campaign.name, extension='xlsx')
             return reports.xlsx_response(
                 name, reports.CAMPAIGN_HEADER, reports.campaign_rows(campaign),

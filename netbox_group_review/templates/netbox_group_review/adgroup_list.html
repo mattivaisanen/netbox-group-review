@@ -2,11 +2,16 @@
 {% load i18n %}
 
 {% block extra_controls %}
-  {% if perms.netbox_group_review.change_adgroup and ldap_configured %}
+  {% if perms.netbox_group_review.add_adgroup and ldap_configured %}
+    <a href="{% url 'plugins:netbox_group_review:adgroup_add_from_ad' %}" class="btn btn-primary">
+      <i class="mdi mdi-plus-thick" aria-hidden="true"></i> {% trans "Add from AD" %}
+    </a>
+  {% endif %}
+  {% if perms.netbox_group_review.sync_adgroup and ldap_configured %}
     <form action="{% url 'plugins:netbox_group_review:sync_now' %}" method="post" class="d-inline">
       {% csrf_token %}
       <button type="submit" class="btn btn-primary">
-        <i class="mdi mdi-sync" aria-hidden="true"></i> {% trans "Sync from AD" %}
+        <i class="mdi mdi-sync" aria-hidden="true"></i> {% trans "Sync Now" %}
       </button>
     </form>
   {% endif %}

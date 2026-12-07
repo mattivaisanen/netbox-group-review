@@ -1,7 +1,8 @@
 """
 Downloadable reports: one review of a group (the audit evidence) and the
-current members of a group. Each comes as CSV or Excel; the review also
-has a printable page (print to PDF from the browser).
+current members of a group. Each comes as CSV, or Excel when openpyxl is
+installed; the review also has a printable page (print to PDF from the
+browser).
 """
 import csv
 import io
@@ -12,6 +13,15 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+
+def excel_available():
+    """Excel downloads need openpyxl, an optional dependency."""
+    try:
+        import openpyxl  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def _local(value):

@@ -6,9 +6,11 @@ import uuid
 from datetime import datetime, timezone
 from unittest import mock
 
+from core.models import ObjectChange
 from django.core.exceptions import ValidationError
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from netbox.context import current_request
 from users.models import User
 
 from netbox_group_review import campaigns, sync
@@ -39,8 +41,11 @@ class FakeDirectory:
     def __exit__(self, *exc):
         pass
 
-    def groups(self):
-        return iter(self.groups_list)
+    def find_groups(self, text, limit=None):
+        return [group for group in self.groups_list if text.lower() in group.name.lower()], False
+
+    def group_by_guid(self, guid):
+        return next((group for group in self.groups_list if group.object_guid == guid), None)
 
     def group_members(self, dn):
         return self.members
@@ -67,20 +72,21 @@ class ReviewTest(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def _add(self, **settings):
+        """Add the fake directory's group, as the "Add from AD" page does."""
+        groups, result = sync.add_groups(FakeDirectory.groups_list, **settings)
+        self.assertFalse(result.errors)
+        return groups[0]
+
     def _sync(self):
         result = sync.sync_all()
         self.assertFalse(result.errors)
         return result
 
     def test_sync_and_review(self):
-        self._sync()
-        group = ADGroup.objects.get()
-        # Members are read only for groups under review.
-        self.assertIsNone(group.members_synced)
-        group.review_enabled = True
-        group.reviewer = self.reviewer
-        group.save()
-        self._sync()
+        group = self._add(reviewer=self.reviewer)
+        self.assertTrue(group.review_enabled)
+        self.assertIsNotNone(group.members_synced)
 
         alice = GroupMembership.objects.get(account__sam_account_name='alice')
         self.assertEqual(alice.member_since, ADDED)
@@ -122,23 +128,60 @@ class ReviewTest(TestCase):
         self.assertGreater(group.next_review_due, campaign.completed_at.date())
 
     def test_reviewer_rights(self):
-        self._sync()
-        group = ADGroup.objects.get()
-        group.review_enabled = True
-        group.reviewer = self.admin
-        group.save()
-        self._sync()
+        group = self._add(reviewer=self.admin)
         campaign, _ = campaigns.start_campaign(group, sync=False)
         other = User.objects.create_user('dave', password='x')
         self.assertFalse(campaigns.can_review(other, campaign))
 
+    def test_sync_is_a_system_write(self):
+        """A sync started from a web request is not logged under (or gated as) the user's change."""
+        request = RequestFactory().get('/')
+        request.user = self.admin
+        request.id = uuid.uuid4()
+        token = current_request.set(request)
+        try:
+            self._add()
+            self._sync()
+        finally:
+            current_request.reset(token)
+        self.assertTrue(ADGroup.objects.exists())
+        self.assertFalse(ObjectChange.objects.filter(changed_object_type__app_label='netbox_group_review').exists())
+
+    def test_sync_follows_renames_and_deletes(self):
+        group = self._add()
+        FakeDirectory.groups_list[0].name = 'Firewall Operators'
+        FakeDirectory.groups_list[0].distinguished_name = 'CN=Firewall Operators,OU=Moved,DC=example,DC=org'
+        self._sync()
+        group.refresh_from_db()
+        self.assertEqual(group.name, 'Firewall Operators')
+        FakeDirectory.groups_list = []
+        self._sync()
+        group.refresh_from_db()
+        self.assertFalse(group.in_directory)
+
+    def test_add_from_ad_page(self):
+        self.client.force_login(self.admin)
+        url = reverse('plugins:netbox_group_review:adgroup_add_from_ad')
+        guid = FakeDirectory.groups_list[0].object_guid
+        with mock.patch('netbox_group_review.views.Directory', FakeDirectory), \
+                mock.patch('netbox_group_review.views.is_configured', return_value=True):
+            response = self.client.get(url, {'q': 'firewall'})
+            self.assertContains(response, str(guid))
+            response = self.client.post(url + '?q=firewall', {'guid': str(guid), 'review_interval_days': 180})
+        group = ADGroup.objects.get()
+        self.assertRedirects(response, group.get_absolute_url(), fetch_redirect_response=False)
+        self.assertEqual(group.review_interval_days, 180)
+        self.assertEqual(group.memberships.count(), 3)
+
+    def test_sync_needs_sync_permission(self):
+        self.client.force_login(self.reviewer)
+        with mock.patch('netbox_group_review.views.is_configured', return_value=True):
+            response = self.client.post(reverse('plugins:netbox_group_review:sync_now'))
+        self.assertEqual(response.status_code, 403)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=['*'], LOGIN_REQUIRED=False)
     def test_pages(self):
-        self._sync()
-        group = ADGroup.objects.get()
-        group.review_enabled = True
-        group.save()
-        self._sync()
+        group = self._add()
         campaign, _ = campaigns.start_campaign(group, user=self.admin, sync=False)
         self.client.force_login(self.admin)
         membership = GroupMembership.objects.first()
@@ -167,6 +210,12 @@ class ReviewTest(TestCase):
         for url in urls:
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 200)
+
+        # Without openpyxl there is no Excel download.
+        with mock.patch('netbox_group_review.reports.excel_available', return_value=False):
+            url = reverse('plugins:netbox_group_review:reviewcampaign_report', args=[campaign.pk])
+            self.assertEqual(self.client.get(url + '?format=xlsx').status_code, 404)
+            self.assertNotContains(self.client.get(campaign.get_absolute_url()), 'format=xlsx')
 
         # Decisions through the review page.
         item = campaign.items.get(sam_account_name='alice')

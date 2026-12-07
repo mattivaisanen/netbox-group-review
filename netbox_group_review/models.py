@@ -66,6 +66,9 @@ class ADGroup(NetBoxModel):
         ordering = ('name',)
         verbose_name = _('AD group')
         verbose_name_plural = _('AD groups')
+        # A custom permission action: "sync" on AD groups allows running
+        # the sync from AD by hand.
+        permissions = (('sync', 'Run the sync from AD'),)
 
     def __str__(self):
         return self.name

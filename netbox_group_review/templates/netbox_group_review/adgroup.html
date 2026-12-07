@@ -68,14 +68,16 @@
             <a href="{% url 'plugins:netbox_group_review:adgroup_members_report' pk=object.pk %}?format=csv" class="btn btn-ghost-primary btn-sm">
               <i class="mdi mdi-download" aria-hidden="true"></i> CSV
             </a>
+            {% if excel %}
             <a href="{% url 'plugins:netbox_group_review:adgroup_members_report' pk=object.pk %}?format=xlsx" class="btn btn-ghost-primary btn-sm">
               <i class="mdi mdi-download" aria-hidden="true"></i> Excel
             </a>
+            {% endif %}
           </div>
         {% endif %}
       </h2>
       {% if not object.members_synced %}
-        <div class="card-body text-secondary">{% trans "Members are read for groups under review. Mark the group as under review and sync." %}</div>
+        <div class="card-body text-secondary">{% trans "Members are read for groups under review. Set Under review to yes and run Sync Now." %}</div>
       {% else %}
         <div class="table-responsive">{% render_table member_table 'inc/table.html' %}</div>
       {% endif %}

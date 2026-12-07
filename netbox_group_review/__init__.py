@@ -26,12 +26,18 @@ class GroupReviewConfig(PluginConfig):
         # CA certificate file used to verify the server. Empty: system store.
         'ca_cert_file': '',
         'timeout': 10,
-        # Where groups are searched for, and which ones.
-        'group_base_dn': '',
+        # Where groups are searched for: one DN or a list, usually the
+        # domain root. Groups are found by name, so OUs need not be listed.
+        'base_dn': '',
+        # Only objects matching this filter can be added as groups.
         'group_filter': '(objectClass=group)',
-        # Where member accounts are searched for. Empty: group_base_dn.
+        # Where member accounts are searched for (one DN or a list).
+        # Empty: base_dn.
         'user_base_dn': '',
-        # Minutes between automatic syncs. 0 turns the background sync off.
+        # Most groups shown for one search on the "Add from AD" page.
+        'search_limit': 50,
+        # Minutes between automatic syncs of the added groups. 0 turns the
+        # background sync off.
         'sync_interval': 1440,
         # Start a review automatically when a group's next review is due.
         'auto_start_reviews': True,
