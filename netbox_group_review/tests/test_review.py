@@ -206,6 +206,8 @@ class ReviewTest(TestCase):
         self.assertRedirects(response, group.get_absolute_url(), fetch_redirect_response=False)
         self.assertEqual(group.review_interval_days, 180)
         self.assertEqual(group.memberships.count(), 3)
+        # Never reviewed, so its first review starts at once.
+        self.assertEqual(group.open_review.items.count(), 3)
 
     @override_settings(PLUGINS_CONFIG={'netbox_group_review': {'server_uri': ''}})
     def test_missing_settings_are_named(self):

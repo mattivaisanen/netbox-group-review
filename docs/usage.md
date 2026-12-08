@@ -27,7 +27,8 @@ it; AD is not changed.
 ## 3. Start a review
 
 A review starts automatically when a group is due (never reviewed, or
-the interval has passed since the last completed review). To start one
+the interval has passed since the last completed review): right after the
+group is added from AD, and on each background sync after that. To start one
 by hand, tick groups in the list and choose **Start Review**, or use the
 button on a group's page.
 
