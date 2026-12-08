@@ -65,8 +65,9 @@ How the plugin is put together, and why.
   survives renames and moves.
 - **System writes.** `sync.system_writes()` clears NetBox's
   `current_request` while syncing, so the writes are not attributed to the
-  user who started the sync and request-based hooks (change log, approval
-  workflows) skip them.
+  user who started the sync. A save without a user still needs approval in
+  netbox-change-approval, so it also sets that plugin's `applying_change`
+  flag (guarded import; nothing happens without the plugin).
 - **Time values.** `whenCreated` is generalized time; `lastLogonTimestamp`,
   `pwdLastSet` and `accountExpires` are Windows FILETIME (100 ns since
   1601). 0 and `0x7FFFFFFFFFFFFFFF` mean "never".
