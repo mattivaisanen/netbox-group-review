@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Changed:
+
+- The Accounts and Memberships list pages and menu items are gone.
+  Members are shown on their group's page; an account's page is reached
+  from there and from reviews. The REST API still lists both.
+
 New:
 
 - `server_uri` accepts a list of domain controllers, tried in order.

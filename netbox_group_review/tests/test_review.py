@@ -205,10 +205,7 @@ class ReviewTest(TestCase):
             group.get_absolute_url(),
             reverse('plugins:netbox_group_review:adgroup_edit', args=[group.pk]),
             reverse('plugins:netbox_group_review:adgroup_start_review') + f'?pk={group.pk}',
-            reverse('plugins:netbox_group_review:adaccount_list'),
             membership.account.get_absolute_url(),
-            reverse('plugins:netbox_group_review:groupmembership_list'),
-            membership.get_absolute_url(),
             reverse('plugins:netbox_group_review:reviewcampaign_list'),
             campaign.get_absolute_url(),
             campaign.get_absolute_url() + '?decision=pending',
@@ -224,6 +221,10 @@ class ReviewTest(TestCase):
         for url in urls:
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 200)
+
+        # Accounts and memberships have no list pages of their own.
+        self.assertEqual(self.client.get('/plugins/group-review/accounts/').status_code, 404)
+        self.assertEqual(self.client.get('/plugins/group-review/memberships/').status_code, 404)
 
         # Without openpyxl there is no Excel download.
         with mock.patch('netbox_group_review.reports.excel_available', return_value=False):

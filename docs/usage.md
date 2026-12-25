@@ -80,9 +80,8 @@ On a review's page:
 On a group's page, the **Current Members** panel has CSV (and Excel)
 downloads of the group's members as they are now.
 
-All members of all reviewed groups can also be filtered and exported from
-**AD Review → Accounts** (e.g. disabled accounts, or no logon since a
-given date).
+Clicking a member opens the account's page: its groups, past
+memberships and every review decision about it.
 
 ## Limits
 

@@ -177,7 +177,8 @@ class GroupMembership(NetBoxModel):
         return f'{self.account} in {self.group}'
 
     def get_absolute_url(self):
-        return reverse('plugins:netbox_group_review:groupmembership', args=[self.pk])
+        # Memberships have no page of their own; the account's page lists them.
+        return self.account.get_absolute_url()
 
     @property
     def is_current(self):
