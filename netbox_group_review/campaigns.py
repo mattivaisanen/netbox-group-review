@@ -47,6 +47,33 @@ def is_self_review(user, item):
     return bool(item.sam_account_name) and _account_name(user.username) == item.sam_account_name.lower()
 
 
+def start_due_reviews(groups=None):
+    """
+    Start a review of each group (default: all) whose next review is due and
+    that has no open one, when auto_start_reviews is on. Members are not read
+    again: callers run this right after a sync. Runs as a system write.
+    Returns the started campaigns.
+    """
+    from .models import ADGroup
+    from .sync import system_writes
+
+    if not get_plugin_config(APP, 'auto_start_reviews'):
+        return []
+    if groups is None:
+        groups = ADGroup.objects.all()
+    today = timezone.localdate()
+    started = []
+    for group in groups:
+        if not (group.review_enabled and group.in_directory and group.members_synced):
+            continue
+        due = group.next_review_due
+        if due is not None and due <= today and group.open_review is None:
+            with system_writes():
+                campaign, _ = start_campaign(group, sync=False)
+            started.append(campaign)
+    return started
+
+
 def start_campaign(group, user=None, due_date=None, name=None, sync=True):
     """
     Start a review of a group: read its members fresh from AD (if possible)

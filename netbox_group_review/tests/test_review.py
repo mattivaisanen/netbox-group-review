@@ -147,6 +147,40 @@ class ReviewTest(TestCase):
         self.assertTrue(ADGroup.objects.exists())
         self.assertFalse(ObjectChange.objects.filter(changed_object_type__app_label='netbox_group_review').exists())
 
+    def test_sync_skips_approval_gating(self):
+        """Sync writes set netbox-change-approval's applying_change flag, so it lets them through."""
+        import contextvars
+        import sys
+        import types
+        from contextlib import contextmanager
+
+        flag = contextvars.ContextVar('applying_change', default=False)
+        seen = []
+
+        @contextmanager
+        def applying_change_on():
+            token = flag.set(True)
+            try:
+                yield
+            finally:
+                flag.reset(token)
+
+        fake = types.ModuleType('netbox_change_approval.context')
+        fake.applying_change_on = applying_change_on
+        modules = {'netbox_change_approval': types.ModuleType('netbox_change_approval'),
+                   'netbox_change_approval.context': fake}
+        original_save = ADGroup.save
+
+        def save(obj, *args, **kwargs):
+            seen.append(flag.get())
+            return original_save(obj, *args, **kwargs)
+
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(ADGroup, 'save', save):
+            self._add()
+            self._sync()
+        self.assertTrue(seen)
+        self.assertTrue(all(seen))
+
     def test_sync_follows_renames_and_deletes(self):
         group = self._add()
         FakeDirectory.groups_list[0].name = 'Firewall Operators'
@@ -172,6 +206,8 @@ class ReviewTest(TestCase):
         self.assertRedirects(response, group.get_absolute_url(), fetch_redirect_response=False)
         self.assertEqual(group.review_interval_days, 180)
         self.assertEqual(group.memberships.count(), 3)
+        # Never reviewed, so its first review starts at once.
+        self.assertEqual(group.open_review.items.count(), 3)
 
     @override_settings(PLUGINS_CONFIG={'netbox_group_review': {'server_uri': ''}})
     def test_missing_settings_are_named(self):

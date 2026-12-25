@@ -16,7 +16,7 @@ from netbox.views import generic
 from utilities.views import ConditionalLoginRequiredMixin, register_model_view
 
 from . import filtersets, forms, reports, tables
-from .campaigns import can_review, complete_campaign, decide, is_self_review, start_campaign
+from .campaigns import can_review, complete_campaign, decide, is_self_review, start_campaign, start_due_reviews
 from .choices import CampaignStatusChoices, DecisionChoices
 from .filtersets import ReviewItemFilterSet
 from .jobs import SyncJob
@@ -245,6 +245,12 @@ class AddFromADView(ConditionalLoginRequiredMixin, View):
         messages.success(request, ngettext(
             'Added {count} group.', 'Added {count} groups.', len(groups),
         ).format(count=len(groups)))
+        # A new group has never been reviewed, so its first review is due now.
+        started = start_due_reviews(groups)
+        if started:
+            messages.info(request, ngettext(
+                'Started {count} review.', 'Started {count} reviews.', len(started),
+            ).format(count=len(started)))
         if len(groups) == 1:
             return redirect(groups[0].get_absolute_url())
         return redirect('plugins:netbox_group_review:adgroup_list')
