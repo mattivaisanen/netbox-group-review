@@ -1,5 +1,11 @@
 # netbox-group-review
 
+> **Moved.** This plugin is now part of
+> [netbox-reviews](https://github.com/mattivaisanen/netbox-reviews), which
+> copies its groups, members and reviews over automatically. See
+> [Moving from AD Group Review](https://github.com/mattivaisanen/netbox-reviews/blob/main/docs/upgrade-from-group-review.md).
+> This repository gets no further updates.
+
 A NetBox plugin for yearly access reviews of Active Directory groups.
 
 Access rights pile up: people change roles, leave projects or leave the
